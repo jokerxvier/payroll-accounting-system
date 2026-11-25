@@ -1,3 +1,43 @@
+# Repository Guidelines
+
+## Project Structure & Module Organization
+
+Run commands from this repository's root (`payroll-system/`); all paths below are relative to it. The application uses Laravel 13, Inertia 3, React 19, and TypeScript.
+
+- `app/`: controllers, requests, services, actions, repositories, policies, and models. Keep controllers thin; place business logic in services/actions and queries in repositories.
+- `resources/js/`: pages, components, hooks, and frontend tests; `resources/css/` and `resources/views/`: styles and document templates.
+- `routes/`, `database/`, and `tests/`: route definitions, migrations/factories/seeders, and PHP tests.
+- Follow the Laravel-specific instructions below, `CLAUDE.md`, and the relevant `rules/CODING_STANDARDS_*.md`; consult `rules/PLAN.md` for scope and progress.
+
+## Build, Test, and Development Commands
+
+Use PHP 8.4 and Node 22 to match CI. Use npm and maintain `package-lock.json`, despite the pnpm declaration.
+
+- `composer install` and `npm ci`: install locked dependencies.
+- `npm run dev`: start Vite; Laravel Herd serves the application locally.
+- `npm run build`: build production assets and regenerate Wayfinder bindings.
+- `php artisan test --compact`: run PHP tests; append `--filter=Payroll` to narrow execution.
+- `npm test`: run Vitest; `npm run test:watch` enables watch mode.
+- `composer ci:check`: run frontend lint/format/type checks, PHPStan, PHP formatting checks, and PHP tests. Run `npm test` separately.
+
+## Coding Style & Naming Conventions
+
+Use four-space indentation, LF endings, and two spaces for YAML. PHP uses Pint's Laravel preset, explicit types, PascalCase classes, and camelCase methods. React components use PascalCase exports and kebab-case filenames, such as `employee-row-editor.tsx`.
+
+Format modified PHP with `vendor/bin/pint --dirty --format agent`; use `npm run lint` and `npm run format` for frontend fixes. Prettier uses single quotes and semicolons.
+
+## Testing Guidelines
+
+Use Pest with `*Test.php` files under `tests/{Unit,Feature,Architecture,Browser}`. Frontend tests use Vitest/Testing Library with `*.test.tsx` or `*.test.ts` filenames. Browser tests require Playwright. Cover actions, public service methods, policies, listeners, and endpoint success/failure paths. No numeric coverage threshold is configured.
+
+## Commit & Pull Request Guidelines
+
+Follow history's Conventional Commits: `feat(accounting): ...`, `fix(build): ...`, or `docs: ...`. Never include Codex/Anthropic attribution trailers. PRs should describe behavior, link relevant issues, report validation, and include screenshots for UI changes.
+
+## Security & Configuration
+
+Keep `.env` and credentials untracked. LMS models are read-only; preserve school scoping. Represent money as integer centavos. Treat the parent folder's SQL dump as reference material; never import it without explicit authorization.
+
 <laravel-boost-guidelines>
 === foundation rules ===
 
