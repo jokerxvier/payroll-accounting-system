@@ -119,4 +119,18 @@ return [
         ]))),
     ))),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Demo login panel
+    |--------------------------------------------------------------------------
+    |
+    | Whether the login page offers one-click demo credentials. Null (unset)
+    | keeps the old behaviour: shown everywhere except production. Set
+    | SHOW_DEMO_LOGIN=false on a hosted UAT site, where the panel would hand
+    | the platform admin's credentials to anyone holding the link.
+    |
+    */
+
+    'show_demo_login' => env('SHOW_DEMO_LOGIN'),
+
 ];

@@ -72,7 +72,7 @@ class FortifyServiceProvider extends ServiceProvider
         // password?" link, so `canResetPassword` is no longer passed.
         Fortify::loginView(fn (Request $request) => Inertia::render('auth/login', [
             'status' => $request->session()->get('status'),
-            'showDemoLogin' => ! app()->isProduction(),
+            'showDemoLogin' => self::showsDemoLogin(),
         ]));
 
         // Password reset views are intentionally not registered (LMS is
@@ -182,5 +182,26 @@ class FortifyServiceProvider extends ServiceProvider
 
             return null;
         });
+    }
+
+    /**
+     * Whether the login page offers demo credentials.
+     *
+     * Production never does. Elsewhere `payroll.show_demo_login` decides, and
+     * when it is unset the panel shows, as it did before the setting existed.
+     */
+    private static function showsDemoLogin(): bool
+    {
+        if (app()->isProduction()) {
+            return false;
+        }
+
+        $configured = config('payroll.show_demo_login');
+
+        if ($configured === null || $configured === '') {
+            return true;
+        }
+
+        return filter_var($configured, FILTER_VALIDATE_BOOLEAN);
     }
 }
