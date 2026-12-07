@@ -17,6 +17,7 @@ import { BulkSetupMissingDialog } from '@/components/employees/bulk-setup-missin
 import { EmployeeRowEditor } from '@/components/employees/employee-row-editor';
 import { ProfileSetupSheet } from '@/components/employees/profile-setup-sheet';
 import { InlineMoneyEdit } from '@/components/inline-money-edit';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { StatCard } from '@/components/stat-card';
 import {
@@ -43,6 +44,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { CurrencyCode } from '@/contexts/currency-context';
 import { useTableFilters } from '@/hooks/use-table-filters';
 import {
     index as employeesIndex,
@@ -380,7 +382,7 @@ export default function EmployeesIndex({
         <>
             <Head title="Employees" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="DIRECTORY"
                     title="Employees"
@@ -422,12 +424,12 @@ export default function EmployeesIndex({
                                             </AlertDialogTitle>
                                             <AlertDialogDescription>
                                                 Assigns a random round-thousand
-                                                basic salary (₱25,000 – ₱75,000)
-                                                to every active employee
-                                                currently at zero. Idempotent —
-                                                non-zero rows are never touched.
-                                                Dev/demo only; disabled in
-                                                production.
+                                                basic salary (<CurrencyCode />{' '}
+                                                25,000 – 75,000) to every active
+                                                employee currently at zero.
+                                                Idempotent — non-zero rows are
+                                                never touched. Dev/demo only;
+                                                disabled in production.
                                             </AlertDialogDescription>
                                         </AlertDialogHeader>
                                         <AlertDialogFooter>
@@ -564,7 +566,7 @@ export default function EmployeesIndex({
                         />
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
         </>
     );
 }

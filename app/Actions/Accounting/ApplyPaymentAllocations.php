@@ -7,7 +7,9 @@ namespace App\Actions\Accounting;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\Payment;
 use App\Models\Pas\PaymentAllocation;
+use App\Models\Pas\School;
 use App\Services\Accounting\InvoiceBalanceService;
+use App\Services\OrganisationCurrency;
 use App\ValueObjects\Money;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -55,13 +57,21 @@ final class ApplyPaymentAllocations
         }
 
         return DB::transaction(function () use ($payment, $allocations): Payment {
+            if (School::current()?->id !== $payment->school_id) {
+                throw new DomainException('The payment does not belong to the selected organisation.');
+            }
+            OrganisationCurrency::lock($payment->school_id);
+            $payment = Payment::query()->where('school_id', $payment->school_id)->lockForUpdate()->findOrFail($payment->id);
+            if (! $payment->isMutable()) {
+                throw new DomainException('Only draft payment allocations may change.');
+            }
             // Clear first so the remaining-balance check below measures what
             // the invoice owes without this payment's own previous
             // allocations counting against it. Deletion goes through Eloquent
             // so each removed row still writes an audit entry.
-            $touchedInvoiceIds = $payment->allocations()->pluck('invoice_id')->all();
+            $touchedInvoiceIds = $payment->allocations()->lockForUpdate()->pluck('invoice_id')->all();
 
-            foreach ($payment->allocations()->get() as $existing) {
+            foreach ($payment->allocations()->lockForUpdate()->get() as $existing) {
                 $existing->delete();
             }
 
@@ -111,6 +121,8 @@ final class ApplyPaymentAllocations
             // does, so a de-allocated document has its balance restored.
             Invoice::query()
                 ->whereIn('id', array_unique($touchedInvoiceIds))
+                ->orderBy('id')
+                ->lockForUpdate()
                 ->get()
                 ->each(fn (Invoice $invoice) => $this->balances->recompute($invoice));
 
@@ -147,7 +159,7 @@ final class ApplyPaymentAllocations
      */
     private function resolveInvoice(Payment $payment, int $invoiceId): Invoice
     {
-        $invoice = Invoice::query()->find($invoiceId);
+        $invoice = Invoice::query()->where('school_id', $payment->school_id)->lockForUpdate()->find($invoiceId);
 
         if ($invoice === null) {
             throw new DomainException(

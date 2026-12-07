@@ -16,73 +16,24 @@ use App\Models\Pas\EmployeeProfile;
 use App\Models\Pas\PayPeriod;
 use App\Models\Pas\PayrollRun;
 use App\Models\Pas\Payslip;
+use App\Models\Pas\School;
 use App\Models\User;
 use App\Services\Payroll\PayrollComputationService;
 use App\Services\Payroll\PayrollLineItem;
+use App\Support\DemoSeedGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Seeds a demo-realistic payroll history (employee profiles, pay periods,
- * payroll runs, payslips) so the dashboard's "Recent payroll runs" table,
- * the `/admin/payroll-runs` index, and individual payslip pages render
- * populated data immediately after a fresh demo seed.
+ * Isolated SQLite test fixture only; refuses live databases before any writes.
  *
- * Composes the catalog and user demo seeders (idempotent), then layers
- * on:
- *
- *   1. Up to 5 demo {@see EmployeeProfile} rows linked to real LMS staff
- *      ({@see Staff} on the read-only `lms` connection). Salaries span a
- *      spread (₱25k → ₱100k) so demo numbers are visibly varied.
- *   2. Per-employee allowance subscriptions (Transportation + Rice Subsidy)
- *      and a deduction subscription (HMO) so the engine has substantive
- *      composition to compute.
- *   3. Four demo {@see PayPeriod} rows — two prior monthly windows, one
- *      prior semi-monthly first half, and one current monthly. The
- *      `DEMO-` code prefix keeps these distinct from any production
- *      periods admins create through the UI.
- *   4. Four {@see PayrollRun}s — one per demo period — each driven through
- *      the real {@see PayrollComputationService}. Each run lands in a
- *      different lifecycle state so the dashboard's status badges and the
- *      run-index filters all have variety:
- *
- *          DEMO-2026-02-MONTH  → posted
- *          DEMO-2026-03-MONTH  → approved
- *          DEMO-2026-04-S1     → computed
- *          DEMO-2026-05-MONTH  → draft (re-runnable)
- *
- *      Computation is synchronous here — the engine produces real
- *      {@see PayrollComputationResult} instances which we persist as
- *      {@see Payslip} rows with frozen `audit_lines`, mirroring exactly
- *      what {@see GeneratePayrollRunAction} + {@see ComputeEmployeePayslipJob}
- *      do at runtime. We do NOT manually fabricate payslip rows.
- *
- * Idempotency strategy:
- *
- *   - {@see PayPeriod}: keyed on `code` (DEMO-* prefix). `firstOrCreate`.
- *   - {@see EmployeeProfile}: keyed on `lms_staff_id`. `firstOrCreate` —
- *     re-running won't trample admin edits to demo profiles.
- *   - {@see EmployeeAllowance} / {@see EmployeeDeduction}:
- *     `firstOrCreate` keyed on `(employee_profile_id, allowance_id)` /
- *     `(employee_profile_id, deduction_type_id)`.
- *   - {@see PayrollRun}: keyed on `pay_period_id` for our demo periods. If
- *     a non-voided run already exists for a demo period, the run is left
- *     untouched and we move on. This means re-running keeps run counts
- *     stable (no duplicates), but admins can void a demo run and re-seed
- *     to reset the demo dataset.
- *   - {@see Payslip}: re-using {@see ComputeEmployeePayslipJob}'s
- *     `updateOrCreate` semantics on `(payroll_run_id, employee_profile_id)`.
- *
- * NOT registered in {@see DatabaseSeeder::run()} — invoke explicitly:
- *
- *     php artisan db:seed --class=DemoPayrollSeeder
- *
- * If the LMS connection has fewer than the configured demo employee count
- * (no `sm_staffs` rows match), the seeder logs a warning and creates as
- * many profiles as it can. It does NOT fabricate LMS staff rows — the
- * `lms` connection is read-only.
+ * Builds profiles from synthetic LMS staff, computes real payroll results and
+ * advances four DEMO-* periods to posted, approved, computed and draft states.
+ * The school payroll officer submits and a separate school admin approves.
+ * Existing non-voided demo runs and existing employee profiles stay unchanged
+ * on repeat runs. This fixture is not a local demo provisioning command.
  */
 final class DemoPayrollSeeder extends Seeder
 {
@@ -153,6 +104,10 @@ final class DemoPayrollSeeder extends Seeder
 
     public function run(): void
     {
+        DemoSeedGuard::assertTestingMirror();
+        if (School::current() === null) {
+            throw new \LogicException('A school must be selected before seeding demo payroll.');
+        }
         // Catalog must be in place before the engine has anything to compose.
         // Both child seeders are idempotent (`firstOrCreate` keyed on `code`).
         $this->call(DemoCatalogSeeder::class);
@@ -204,7 +159,7 @@ final class DemoPayrollSeeder extends Seeder
 
     /**
      * Ensure up to {@see DEMO_EMPLOYEE_COUNT} demo {@see EmployeeProfile} rows
-     * linked to real active LMS staff. Re-running never trambles existing
+     * linked to active synthetic LMS staff. Re-running never changes existing
      * profile rows (`firstOrCreate` keyed on `lms_staff_id`).
      *
      * Reads through the `lms` connection (read-only) via the query builder
@@ -490,7 +445,7 @@ final class DemoPayrollSeeder extends Seeder
             }
 
             // Roll up totals onto the run, mirroring GeneratePayrollRunAction::finalize().
-            GeneratePayrollRunAction::finalize($run);
+            GeneratePayrollRunAction::finalize($run, $run->calculation_revision, $run->pay_period_revision);
 
             return $run->fresh() ?? $run;
         });
@@ -539,14 +494,12 @@ final class DemoPayrollSeeder extends Seeder
             return; // Already there.
         }
 
-        // Demo super-admin: actor for the lifecycle stamps. The DemoUsersSeeder
-        // composed in run() guarantees this account exists.
-        $actorId = (int) (User::query()
-            ->where('email', 'super-admin@demo.test')
-            ->value('id') ?? 0);
+        $schoolId = School::current()?->id;
+        $maker = User::query()->where('school_id', $schoolId)->where('email', 'payroll-officer@demo.test')->firstOrFail();
+        $approver = User::query()->where('school_id', $schoolId)->where('email', 'super-admin@demo.test')->firstOrFail();
 
         // computed → pending_approval
-        app(SubmitPayrollRunForApprovalAction::class)->execute($run, $actorId);
+        app(SubmitPayrollRunForApprovalAction::class)->execute($run, (int) $maker->id);
         $run->refresh();
 
         if ($targetStatus === PayrollRun::STATUS_PENDING_APPROVAL) {
@@ -554,7 +507,7 @@ final class DemoPayrollSeeder extends Seeder
         }
 
         // pending_approval → approved
-        app(ApprovePayrollRunAction::class)->execute($run, $actorId);
+        app(ApprovePayrollRunAction::class)->execute($run, (int) $approver->id);
         $run->refresh();
 
         if ($targetStatus === PayrollRun::STATUS_APPROVED) {
@@ -563,7 +516,7 @@ final class DemoPayrollSeeder extends Seeder
 
         // approved → posted
         if ($targetStatus === PayrollRun::STATUS_POSTED) {
-            app(PostPayrollRunAction::class)->execute($run, $actorId);
+            app(PostPayrollRunAction::class)->execute($run, (int) $approver->id);
         }
     }
 

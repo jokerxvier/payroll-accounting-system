@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace App\Actions\Accounting;
 
 use App\Exceptions\ClosedAccountingPeriodException;
+use App\Models\Pas\CreditNote;
+use App\Models\Pas\Invoice;
 use App\Models\Pas\JournalEntry;
 use App\Models\Pas\JournalEntryLine;
+use App\Models\Pas\Payment;
+use App\Models\Pas\School;
 use App\Services\Accounting\AccountingPeriodGuard;
 use App\Services\Accounting\JournalEntryNumberAllocator;
+use App\Services\OrganisationCurrency;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -65,7 +70,11 @@ final class ReverseJournalEntry
         int $actorUserId,
         ?CarbonImmutable $reversalDate = null,
         ?string $reason = null,
+        bool $fromDocument = false,
     ): JournalEntry {
+        if (! $fromDocument && in_array($entry->source_type, [Invoice::class, Payment::class, CreditNote::class], true)) {
+            throw new DomainException('Cancel this entry through its original document so customer balances and history remain consistent.');
+        }
         if (! $entry->isReversible()) {
             throw new DomainException(sprintf(
                 'Cannot reverse journal entry [%s] (status [%s]%s). Only a posted entry can be reversed, and only once.',
@@ -78,6 +87,11 @@ final class ReverseJournalEntry
         $date = $reversalDate ?? $entry->date;
 
         return DB::transaction(function () use ($entry, $actorUserId, $date, $reason): JournalEntry {
+            OrganisationCurrency::lock($entry->school_id);
+            $entry = JournalEntry::query()->where('school_id', $entry->school_id)->lockForUpdate()->findOrFail($entry->id);
+            if (! $entry->isReversible()) {
+                throw new DomainException('The journal entry has already changed or been reversed.');
+            }
             // Fail before writing anything if the target period will not
             // take the reversal.
             $this->periodGuard->resolveOpenPeriodFor($date);
@@ -122,6 +136,18 @@ final class ReverseJournalEntry
                 'reversed_at' => now(),
                 'reversed_by_user_id' => $actorUserId,
             ])->save();
+
+            // Unwinding the cutover snapshot unwinds the date derived from
+            // it. Left standing, `books_opened_on` would keep every report
+            // captioned "opening balances as at ..." for a snapshot that no
+            // longer contributes a centavo. This is the only source_type the
+            // reversal has to know about, because it is the only one whose
+            // effect reaches outside `pas_journal_entries`.
+            if ($entry->isOpeningBalance()) {
+                School::query()
+                    ->whereKey($entry->school_id)
+                    ->update(['books_opened_on' => null]);
+            }
 
             return $posted;
         });

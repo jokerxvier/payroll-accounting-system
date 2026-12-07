@@ -1,6 +1,8 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { ChevronRight, FileText, Plus } from 'lucide-react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Calculator, ChevronRight, FileText, Plus } from 'lucide-react';
 import { EmptyState } from '@/components/empty-state';
+import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { PayrollRunStatusBadge } from '@/components/payroll-run-status-badge';
 import { Button } from '@/components/ui/button';
@@ -13,11 +15,13 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { isWorkspaceDestinationVisible } from '@/lib/workspaces';
 import {
     create as payrollRunsCreate,
     index as payrollRunsIndex,
     show as payrollRunsShow,
 } from '@/routes/admin/payroll-runs';
+import { show as payrollPreview } from '@/routes/payroll/preview';
 import type { Paginator } from '@/types/pagination';
 import type { PayrollRunSummary } from '@/types/payroll-run';
 
@@ -26,11 +30,8 @@ interface Props {
     can: { create: boolean };
 }
 
-function formatCurrency(centavos: number): string {
-    return new Intl.NumberFormat('en-PH', {
-        style: 'currency',
-        currency: 'PHP',
-    }).format(centavos / 100);
+function formatCurrency(centavos: number) {
+    return <Money amount={centavos / 100} signed className="text-inherit" />;
 }
 
 function formatDate(iso: string | null): string {
@@ -46,6 +47,14 @@ function formatDate(iso: string | null): string {
 }
 
 export default function PayrollRunsIndex({ runs, can }: Props) {
+    const { auth, sidebarHiddenSections, workspacePermissions } =
+        usePage().props;
+    const canPreview = isWorkspaceDestinationVisible(
+        'payroll.preview',
+        auth.user?.roles ?? [],
+        sidebarHiddenSections ?? [],
+        workspacePermissions,
+    );
     const goPage = (page: number) => {
         router.get(
             payrollRunsIndex().url,
@@ -57,19 +66,29 @@ export default function PayrollRunsIndex({ runs, can }: Props) {
     return (
         <>
             <Head title="Payroll runs" />
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     title="Payroll runs"
                     description="Generated payroll runs grouped most-recent first. Each run snapshots one employee's payslip per row."
                     actions={
-                        can.create ? (
-                            <Button asChild>
-                                <Link href={payrollRunsCreate().url}>
-                                    <Plus className="mr-1 h-4 w-4" />
-                                    Generate payroll
-                                </Link>
-                            </Button>
-                        ) : undefined
+                        <>
+                            {canPreview && (
+                                <Button asChild variant="outline">
+                                    <Link href={payrollPreview().url}>
+                                        <Calculator />
+                                        Preview payroll
+                                    </Link>
+                                </Button>
+                            )}
+                            {can.create && (
+                                <Button asChild>
+                                    <Link href={payrollRunsCreate().url}>
+                                        <Plus className="mr-1 h-4 w-4" />
+                                        Generate payroll
+                                    </Link>
+                                </Button>
+                            )}
+                        </>
                     }
                 />
 
@@ -213,7 +232,7 @@ export default function PayrollRunsIndex({ runs, can }: Props) {
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
         </>
     );
 }

@@ -26,6 +26,7 @@ import {
     SheetTitle,
 } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
+import { CurrencyCode } from '@/contexts/currency-context';
 import { update as profileUpdate } from '@/routes/employees/profile';
 import type {
     AvailableContribution,
@@ -240,7 +241,7 @@ export function EmployeeEditSheet({
                                         aria-hidden="true"
                                         className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
                                     >
-                                        ₱
+                                        <CurrencyCode />
                                     </span>
                                     <Input
                                         id="basic_salary_centavos"
@@ -265,7 +266,7 @@ export function EmployeeEditSheet({
                                                 ),
                                             );
                                         }}
-                                        className="pl-7 text-right tabular-nums"
+                                        className="pl-12 text-right tabular-nums"
                                     />
                                 </div>
                                 <InputError

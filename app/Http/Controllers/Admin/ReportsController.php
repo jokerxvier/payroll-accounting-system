@@ -102,7 +102,7 @@ final class ReportsController extends Controller
         // xlsx and csv share one export class — Maatwebsite picks the writer
         // from the third argument, so the row shape stays defined once.
         return Excel::download(
-            new PayrollSummaryReportExport($rows, $from, $to),
+            new PayrollSummaryReportExport($rows, $from, $to, formatAmounts: $format === 'xlsx'),
             $filename,
             $this->writerTypeFor($format),
         );
@@ -163,7 +163,7 @@ final class ReportsController extends Controller
         }
 
         return Excel::download(
-            new EmployeeHistoryReportExport($employee, $rows, $ytdByYear),
+            new EmployeeHistoryReportExport($employee, $rows, $ytdByYear, formatAmounts: $format === 'xlsx'),
             $filename,
             $this->writerTypeFor($format),
         );

@@ -27,7 +27,7 @@ it('super-admin can submit a computed run for approval', function () {
     $run = PayrollRun::factory()->computed()->create();
 
     $this->actingAs($user)
-        ->post('/admin/payroll-runs/'.$run->id.'/submit')
+        ->post('/admin/payroll-runs/'.$run->id.'/submit', ['calculation_revision' => $run->calculation_revision])
         ->assertRedirect('/admin/payroll-runs/'.$run->id)
         ->assertSessionHas('success');
 
@@ -39,7 +39,7 @@ it('rejects submit on a draft run', function () {
     $run = PayrollRun::factory()->create(['status' => PayrollRun::STATUS_DRAFT]);
 
     $this->actingAs($user)
-        ->post('/admin/payroll-runs/'.$run->id.'/submit')
+        ->post('/admin/payroll-runs/'.$run->id.'/submit', ['calculation_revision' => $run->calculation_revision])
         ->assertForbidden();
 });
 
@@ -48,7 +48,7 @@ it('super-admin can approve a pending_approval run', function () {
     $run = PayrollRun::factory()->create(['status' => PayrollRun::STATUS_PENDING_APPROVAL]);
 
     $this->actingAs($user)
-        ->post('/admin/payroll-runs/'.$run->id.'/approve')
+        ->post('/admin/payroll-runs/'.$run->id.'/approve', ['calculation_revision' => $run->calculation_revision])
         ->assertRedirect('/admin/payroll-runs/'.$run->id);
 
     expect($run->fresh()->status)->toBe(PayrollRun::STATUS_APPROVED);
@@ -59,21 +59,21 @@ it('super-admin can post an approved run', function () {
     $run = PayrollRun::factory()->approved()->create();
 
     $this->actingAs($user)
-        ->post('/admin/payroll-runs/'.$run->id.'/post')
+        ->post('/admin/payroll-runs/'.$run->id.'/post', ['calculation_revision' => $run->calculation_revision])
         ->assertRedirect('/admin/payroll-runs/'.$run->id);
 
     expect($run->fresh()->status)->toBe(PayrollRun::STATUS_POSTED);
 });
 
-it('super-admin can post a computed run directly when approval is bypassed (DEMO)', function () {
+it('refuses direct posting of a computed run without approval', function () {
     $user = authTransitionsAs('super-admin');
     $run = PayrollRun::factory()->computed()->create();
 
     $this->actingAs($user)
-        ->post('/admin/payroll-runs/'.$run->id.'/post')
-        ->assertRedirect('/admin/payroll-runs/'.$run->id);
+        ->post('/admin/payroll-runs/'.$run->id.'/post', ['calculation_revision' => $run->calculation_revision])
+        ->assertForbidden();
 
-    expect($run->fresh()->status)->toBe(PayrollRun::STATUS_POSTED);
+    expect($run->fresh()->status)->toBe(PayrollRun::STATUS_COMPUTED);
 });
 
 it('void on a posted run is forbidden — posted is final', function () {
@@ -81,7 +81,7 @@ it('void on a posted run is forbidden — posted is final', function () {
     $run = PayrollRun::factory()->create(['status' => PayrollRun::STATUS_POSTED]);
 
     $this->actingAs($user)
-        ->post('/admin/payroll-runs/'.$run->id.'/void')
+        ->post('/admin/payroll-runs/'.$run->id.'/void', ['calculation_revision' => $run->calculation_revision])
         ->assertForbidden();
 });
 
@@ -90,7 +90,7 @@ it('void on an approved run moves to voided', function () {
     $run = PayrollRun::factory()->approved()->create();
 
     $this->actingAs($user)
-        ->post('/admin/payroll-runs/'.$run->id.'/void')
+        ->post('/admin/payroll-runs/'.$run->id.'/void', ['calculation_revision' => $run->calculation_revision])
         ->assertRedirect('/admin/payroll-runs/'.$run->id);
 
     expect($run->fresh()->status)->toBe(PayrollRun::STATUS_VOIDED);
@@ -101,7 +101,7 @@ it('approver-only transitions are forbidden for makers', function (string $role,
     $run = PayrollRun::factory()->computed()->create();
 
     $this->actingAs($user)
-        ->post('/admin/payroll-runs/'.$run->id.'/'.$endpoint)
+        ->post('/admin/payroll-runs/'.$run->id.'/'.$endpoint, ['calculation_revision' => $run->calculation_revision])
         ->assertForbidden();
 })->with([
     ['payroll-officer', 'approve'],
@@ -117,7 +117,7 @@ it('all transitions are forbidden for auditor and employee', function (string $r
     $run = PayrollRun::factory()->computed()->create();
 
     $this->actingAs($user)
-        ->post('/admin/payroll-runs/'.$run->id.'/'.$endpoint)
+        ->post('/admin/payroll-runs/'.$run->id.'/'.$endpoint, ['calculation_revision' => $run->calculation_revision])
         ->assertForbidden();
 })->with([
     ['auditor', 'submit'],
@@ -141,8 +141,7 @@ it('show payload exposes can flags reflecting current status', function () {
                 ->component('admin/payroll-runs/show')
                 ->where('can.submit', true)
                 ->where('can.approve', false)
-                // DEMO: computed is directly postable now.
-                ->where('can.post', true)
+                ->where('can.post', false)
                 ->where('can.void', true)
                 ->where('can.delete', true),
         );
@@ -154,7 +153,7 @@ it('super-admin can delete a run and its payslips cascade', function () {
     Payslip::factory()->count(2)->for($run, 'payrollRun')->create();
 
     $this->actingAs($user)
-        ->delete('/admin/payroll-runs/'.$run->id)
+        ->delete('/admin/payroll-runs/'.$run->id, ['calculation_revision' => $run->calculation_revision])
         ->assertRedirect('/admin/payroll-runs')
         ->assertSessionHas('success');
 
@@ -167,7 +166,7 @@ it('delete is forbidden for auditor and employee', function (string $role) {
     $run = PayrollRun::factory()->computed()->create();
 
     $this->actingAs($user)
-        ->delete('/admin/payroll-runs/'.$run->id)
+        ->delete('/admin/payroll-runs/'.$run->id, ['calculation_revision' => $run->calculation_revision])
         ->assertForbidden();
 
     expect(PayrollRun::query()->whereKey($run->id)->exists())->toBeTrue();

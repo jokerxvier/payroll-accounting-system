@@ -5,19 +5,23 @@ declare(strict_types=1);
 namespace App\Models\Pas;
 
 use App\Actions\Accounting\ApproveInvoice;
+use App\Actions\Accounting\RecordOpeningItems;
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Models\User;
 use App\Services\Accounting\InvoiceBalanceService;
 use App\ValueObjects\Money;
 use Carbon\CarbonImmutable;
 use Database\Factories\Pas\InvoiceFactory;
+use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * A sales invoice issued to a customer, or a purchase bill received from a
@@ -40,9 +44,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * {@see JournalEntry} established, and the reason a platform admin cannot
  * edit a posted document despite Gate::before granting every ability.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property string $type
+ * @property ?int $recurring_invoice_id
+ * @property ?int $replaces_invoice_id
+ * @property ?string $reissue_reason
  * @property int $contact_id
  * @property ?string $number
  * @property ?string $reference
@@ -55,13 +63,19 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $zero_rated_sales_centavos
  * @property int $vat_centavos
  * @property int $total_centavos
+ * @property int $amount_credited_centavos
  * @property int $amount_paid_centavos
  * @property ?string $notes
  * @property ?string $terms
  * @property ?int $journal_entry_id
+ * @property bool $is_opening_item
+ * @property ?CarbonImmutable $opening_effective_date
+ * @property ?int $opening_journal_entry_id
+ * @property ?CarbonImmutable $void_date
  * @property ?CarbonImmutable $approved_at
  * @property ?int $approved_by_user_id
  * @property ?CarbonImmutable $sent_at
+ * @property ?string $sent_to
  * @property ?CarbonImmutable $voided_at
  * @property ?int $voided_by_user_id
  * @property ?string $void_reason
@@ -70,6 +84,7 @@ final class Invoice extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<InvoiceFactory> */
     use HasFactory;
@@ -126,9 +141,16 @@ final class Invoice extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'type',
+        'recurring_invoice_id',
+        'replaces_invoice_id',
+        'reissue_reason',
         'contact_id',
+        'lms_student_id',
+        'student_name',
         'number',
+        'pay_token',
         'reference',
         'issue_date',
         'due_date',
@@ -140,12 +162,18 @@ final class Invoice extends Model
         'vat_centavos',
         'total_centavos',
         'amount_paid_centavos',
+        'amount_credited_centavos',
         'notes',
         'terms',
         'journal_entry_id',
+        'is_opening_item',
+        'opening_effective_date',
+        'opening_journal_entry_id',
+        'void_date',
         'approved_at',
         'approved_by_user_id',
         'sent_at',
+        'sent_to',
         'voided_at',
         'voided_by_user_id',
         'void_reason',
@@ -157,12 +185,49 @@ final class Invoice extends Model
         return InvoiceFactory::new();
     }
 
+    protected static function booted(): void
+    {
+        self::creating(function (self $invoice): void {
+            if ($invoice->replaces_invoice_id === null) {
+                return;
+            }
+
+            $source = self::query()->where('school_id', $invoice->school_id)->find($invoice->replaces_invoice_id);
+            if ($source === null || ! $source->isSales() || ! $source->isVoided()
+                || ! $invoice->isSales() || ! $invoice->isDraft()
+                || $invoice->recurring_invoice_id !== null || trim($invoice->reissue_reason ?? '') === '') {
+                throw new DomainException('A replacement must be a customer draft linked to its voided original with a reason.');
+            }
+        });
+
+        self::updating(function (self $invoice): void {
+            if ($invoice->isDirty(['replaces_invoice_id', 'reissue_reason'])) {
+                throw new DomainException('The original invoice replacement history cannot be changed.');
+            }
+            if ($invoice->replaces_invoice_id !== null && (! $invoice->isSales() || $invoice->recurring_invoice_id !== null)) {
+                throw new DomainException('A replacement must remain a customer invoice without a new recurring schedule.');
+            }
+            if ($invoice->isDirty('type') && ! $invoice->isPurchase() && $invoice->attachments()->exists()) {
+                throw new DomainException('A bill with supporting attachments cannot be changed into a sales invoice.');
+            }
+            if ($invoice->isDirty(['opening_effective_date', 'opening_journal_entry_id'])) {
+                throw new DomainException('Original opening balance evidence cannot be changed.');
+            }
+            if ($invoice->isDirty('void_date') && (self::query()->whereKey($invoice->id)->lockForUpdate()->value('void_date') !== null
+                || ! $invoice->isVoided() || $invoice->void_date === null)) {
+                throw new DomainException('The original business-date cancellation evidence cannot be changed.');
+            }
+        });
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {
         return [
             'school_id' => 'integer',
+            'replaces_invoice_id' => 'integer',
             'contact_id' => 'integer',
+            'lms_student_id' => 'integer',
             'issue_date' => 'immutable_date',
             'due_date' => 'immutable_date',
             'is_vat_inclusive' => 'boolean',
@@ -172,7 +237,12 @@ final class Invoice extends Model
             'vat_centavos' => 'integer',
             'total_centavos' => 'integer',
             'amount_paid_centavos' => 'integer',
+            'amount_credited_centavos' => 'integer',
             'journal_entry_id' => 'integer',
+            'is_opening_item' => 'boolean',
+            'opening_effective_date' => 'immutable_date',
+            'opening_journal_entry_id' => 'integer',
+            'void_date' => 'immutable_date',
             'approved_at' => 'immutable_datetime',
             'approved_by_user_id' => 'integer',
             'sent_at' => 'immutable_datetime',
@@ -251,17 +321,17 @@ final class Invoice extends Model
 
     public function total(): Money
     {
-        return Money::fromCentavos($this->total_centavos);
+        return Money::fromCentavos($this->total_centavos, $this->currency);
     }
 
     public function amountPaid(): Money
     {
-        return Money::fromCentavos($this->amount_paid_centavos);
+        return Money::fromCentavos($this->amount_paid_centavos, $this->currency);
     }
 
     public function balanceDue(): Money
     {
-        return Money::fromCentavos($this->total_centavos - $this->amount_paid_centavos);
+        return Money::fromCentavos($this->total_centavos - $this->amount_paid_centavos - ($this->amount_credited_centavos ?? 0), $this->currency);
     }
 
     /**
@@ -309,10 +379,100 @@ final class Invoice extends Model
      */
     public function scopeOutstanding(Builder $query): Builder
     {
-        return $query->issued()->whereColumn('amount_paid_centavos', '<', 'total_centavos');
+        return $query->issued()->whereRaw('amount_paid_centavos + amount_credited_centavos < total_centavos');
+    }
+
+    /**
+     * Free-text lookup across a document, its payer, and the student it is for.
+     *
+     * Four columns and one relation, and between them they cover how people
+     * actually look for an invoice: the number on the paper, the counterparty's
+     * own reference, the child the charges are for, and the family that pays.
+     *
+     * `student_name` is the one worth naming. It is denormalised onto the
+     * invoice — a snapshot of who was taught — so a school officer can find a
+     * document by the child's name without this touching the LMS at all.
+     *
+     * The payer's name is `orWhereHas`, not a join: a join would repeat the
+     * invoice once per matching contact row and the paginator would then
+     * report a total it does not render.
+     *
+     * The wrapping closure is load-bearing rather than stylistic. Without it
+     * the `orWhere` chain escapes the type, status and date predicates the
+     * caller has already applied, and a search among sales invoices would
+     * quietly return purchase bills.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeMatching(Builder $query, string $term): Builder
+    {
+        $term = trim($term);
+
+        if ($term === '') {
+            return $query;
+        }
+
+        $like = '%'.$term.'%';
+
+        return $query->where(function (Builder $inner) use ($like): void {
+            $inner->where('number', 'like', $like)
+                ->orWhere('reference', 'like', $like)
+                ->orWhere('student_name', 'like', $like)
+                ->orWhere('notes', 'like', $like)
+                ->orWhereHas(
+                    'contact',
+                    fn (Builder $contact) => $contact->where('name', 'like', $like),
+                );
+        });
+    }
+
+    /**
+     * Documents carried in from the school's previous books.
+     *
+     * These deliberately carry no journal entry — the money is already in the
+     * AR/AP control account via the cutover snapshot, and posting them would
+     * count it twice. See {@see RecordOpeningItems}.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeOpeningItems(Builder $query): Builder
+    {
+        return $query->where('is_opening_item', true);
+    }
+
+    /**
+     * Whether this document was transacted here rather than carried in.
+     *
+     * Read this rather than testing `journal_entry_id` for null. That column
+     * is null for a draft AND for an opening item, and the two mean opposite
+     * things: one has not been posted yet, the other never will be.
+     */
+    public function wasTransactedHere(): bool
+    {
+        return ! $this->is_opening_item;
     }
 
     /* ── Relations ──────────────────────────────────────────────────── */
+
+    /** @return HasMany<InvoiceAttachment, $this> */
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(InvoiceAttachment::class)->orderBy('id');
+    }
+
+    /** @return BelongsTo<Invoice, $this> */
+    public function replacesInvoice(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'replaces_invoice_id');
+    }
+
+    /** @return HasOne<Invoice, $this> */
+    public function replacementInvoice(): HasOne
+    {
+        return $this->hasOne(self::class, 'replaces_invoice_id');
+    }
 
     /** @return HasMany<InvoiceLine, $this> */
     public function lines(): HasMany

@@ -10,22 +10,28 @@ use App\Models\Pas\EmployeeProfile;
 use App\Models\Pas\PayPeriod;
 use App\Models\Pas\PayrollRun;
 use App\Models\Pas\Payslip;
+use App\Models\Pas\School;
+use App\Models\User;
 use Database\Seeders\DemoPayrollSeeder;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
-/*
- * DemoPayrollSeeder coverage.
- *
- * Pins the demo-payroll contract: catalog + users + profiles + periods +
- * runs + payslips all land after one `db:seed --class=DemoPayrollSeeder`.
- * Re-running keeps row counts stable. Each run reaches its declared
- * lifecycle status, and every payslip carries real engine output (gross
- * > 0, net > 0, gross >= net, audit_lines populated).
- *
- * Test environment: default connection is sqlite (via phpunit.xml), the
- * `lms` connection points at the live MySQL `payroll_db` — same setup
- * EmployeeIndexTest etc. rely on. The seeder reads from `lms` for staff
- * but writes only to `pas_*` tables on the default connection.
- */
+beforeEach(function (): void {
+    useLmsSqliteMirror();
+    Schema::create('sm_staffs', function (Blueprint $table): void {
+        $table->id();
+        $table->string('staff_no');
+        $table->string('full_name');
+        $table->boolean('active_status');
+    });
+    foreach (range(1, 5) as $id) {
+        DB::table('sm_staffs')->insert([
+            'id' => $id, 'staff_no' => 'DEMO-'.$id,
+            'full_name' => 'Fictional Employee '.$id, 'active_status' => true,
+        ]);
+    }
+});
 
 it('runs without error against a fresh database', function (): void {
     expect(fn () => $this->seed(DemoPayrollSeeder::class))->not->toThrow(Throwable::class);
@@ -174,4 +180,41 @@ it('each demo profile carries the seeded allowance and deduction subscriptions',
         expect(EmployeeDeduction::query()->where('employee_profile_id', $profile->id)->count())
             ->toBeGreaterThanOrEqual(1, "profile #{$profile->id} should have ≥ 1 deduction subscription");
     }
+});
+
+it('uses separate school-bound preparers and approvers for finalized demo payroll', function (): void {
+    $this->seed(DemoPayrollSeeder::class);
+    $runs = PayrollRun::query()->whereIn('status', [PayrollRun::STATUS_APPROVED, PayrollRun::STATUS_POSTED])->get();
+    expect($runs)->toHaveCount(2);
+    foreach ($runs as $run) {
+        expect($run->submitted_by_user_id)->not->toBeNull()
+            ->and($run->approved_by_user_id)->not->toBeNull()
+            ->and($run->submitted_by_user_id)->not->toBe($run->approved_by_user_id);
+        $maker = User::query()->findOrFail($run->submitted_by_user_id);
+        $approver = User::query()->findOrFail($run->approved_by_user_id);
+        expect((int) $maker->getAttribute('school_id'))->toBe(School::current()->id)
+            ->and((int) $approver->getAttribute('school_id'))->toBe(School::current()->id)
+            ->and($maker->hasRole('payroll-officer'))->toBeTrue()
+            ->and($approver->hasRole('super-admin'))->toBeTrue();
+    }
+});
+
+it('refuses a non-test environment before creating any catalog or payroll rows', function (): void {
+    app()->instance('env', 'local');
+    $before = [Allowance::query()->count(), DeductionType::query()->count(), User::query()->count(), PayrollRun::query()->count()];
+    try {
+        expect(fn () => $this->seed(DemoPayrollSeeder::class))->toThrow(LogicException::class, 'isolated SQLite testing mirror');
+    } finally {
+        app()->instance('env', 'testing');
+    }
+    expect([Allowance::query()->count(), DeductionType::query()->count(), User::query()->count(), PayrollRun::query()->count()])->toBe($before);
+});
+
+it('refuses an LMS connection outside the test mirror before any writes', function (): void {
+    config(['database.connections.lms.driver' => 'mysql']);
+    expect(fn () => $this->seed(DemoPayrollSeeder::class))->toThrow(LogicException::class, 'isolated SQLite testing mirror');
+    expect(Allowance::query()->count())->toBe(0)
+        ->and(DeductionType::query()->count())->toBe(0)
+        ->and(User::query()->count())->toBe(0)
+        ->and(PayrollRun::query()->count())->toBe(0);
 });

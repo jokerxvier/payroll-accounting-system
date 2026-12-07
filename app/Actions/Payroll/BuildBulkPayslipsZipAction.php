@@ -6,119 +6,184 @@ namespace App\Actions\Payroll;
 
 use App\Jobs\Payroll\RenderPayslipPdfJob;
 use App\Models\Pas\PayrollRun;
+use App\Models\Pas\School;
+use App\Services\Documents\PayslipDocument;
+use DomainException;
 use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Spatie\Multitenancy\Models\Tenant;
 use Throwable;
 use ZipArchive;
 
-/**
- * Build a zipped archive of every payslip's PDF in a payroll run.
- *
- * Phase 3 W11 Stage C — uses Laravel's Bus::batch to fan out one
- * {@see RenderPayslipPdfJob} per payslip; the `then` callback scans the
- * per-run temp directory, assembles a zip into the run's permanent
- * artefact location, and stamps `bulk_pdf_zip_path` + `bulk_pdf_built_at`
- * on the run row.
- *
- * Idempotent: a second call while a build is in flight is a no-op
- * (existing zip path remains; user can refresh and download). A second
- * call after a previous successful build re-runs the batch and overwrites
- * the zip — useful when an admin voids and re-runs and wants fresh PDFs.
- */
+/** Each build owns its files; only a complete, current revision may be published. */
 final class BuildBulkPayslipsZipAction
 {
     public function execute(PayrollRun $run): void
     {
-        $payslipIds = $run->payslips()->pluck('id')->all();
+        $school = Tenant::current();
+        if (! $school instanceof School || (int) $run->getAttribute('school_id') !== $school->id) {
+            throw new DomainException('This payroll run does not belong to the current organisation.');
+        }
 
-        if (count($payslipIds) === 0) {
+        /** @var array{PayrollRun, list<int>} $context */
+        $context = DB::transaction(function () use ($run, $school): array {
+            School::query()->whereKey($school->id)->lockForUpdate()->firstOrFail();
+            $current = PayrollRun::query()->whereKey($run->id)->lockForUpdate()->firstOrFail();
+            app(PayslipDocument::class)->assertRenderable($current);
+
+            return [$current, array_map('intval', $current->payslips()->orderBy('id')->pluck('id')->all())];
+        });
+        [$run, $payslipIds] = $context;
+        if ($payslipIds === []) {
             return;
         }
 
-        // Wipe any previous temp output for this run before kicking off
-        // a fresh batch. The zip path itself is overwritten only after
-        // the batch's `then` callback runs.
-        Storage::deleteDirectory(self::tempDir($run));
+        $schoolId = $school->id;
+        $calculationRevision = $run->calculation_revision;
+        $periodRevision = $run->pay_period_revision;
+        $renderStatus = $run->status;
+        $buildId = (string) Str::uuid();
+        $tempDir = self::tempDir($run, $buildId);
 
         $jobs = array_map(
-            static fn (int $payslipId): RenderPayslipPdfJob => new RenderPayslipPdfJob(
+            static fn (int $id): RenderPayslipPdfJob => new RenderPayslipPdfJob(
                 payrollRunId: $run->id,
-                payslipId: $payslipId,
+                payslipId: $id,
+                schoolId: $schoolId,
+                calculationRevision: $calculationRevision,
+                periodRevision: $periodRevision,
+                buildId: $buildId,
+                renderStatus: $renderStatus,
             ),
             $payslipIds,
         );
 
         Bus::batch($jobs)
-            ->name(sprintf('payroll-run-%d-bulk-pdfs', $run->id))
-            ->then(function (Batch $batch) use ($run): void {
-                self::assembleZip($run);
+            ->name(sprintf('payroll-run-%d-bulk-pdfs-%s', $run->id, $buildId))
+            ->then(static function (Batch $batch) use ($run, $schoolId, $calculationRevision, $periodRevision, $buildId, $renderStatus, $payslipIds): void {
+                self::assembleZip($run, $schoolId, $calculationRevision, $periodRevision, $buildId, $renderStatus, $payslipIds);
             })
-            ->catch(function (Batch $batch, Throwable $e) use ($run): void {
-                // On failure clear any partial output. The run row stays
-                // unchanged (no bulk_pdf_zip_path) so the UI shows
-                // "Build" again.
-                Storage::deleteDirectory(self::tempDir($run));
+            ->catch(static function (Batch $batch, Throwable $e) use ($tempDir): void {
+                Storage::deleteDirectory($tempDir);
             })
             ->dispatch();
     }
 
     /**
-     * Walk the per-run temp directory, write a zip to the canonical
-     * artefact location, then drop the temp dir. Public so the queue
-     * worker / sync driver can call it from the batch finalizer.
+     * Optional context exists only to safely discard callbacks queued before
+     * revision protection was deployed. Captured null is a real legacy revision.
+     *
+     * @param  list<int>  $payslipIds
      */
-    public static function assembleZip(PayrollRun $run): void
-    {
-        $tempDir = self::tempDir($run);
-        $files = Storage::files($tempDir);
-
-        if (count($files) === 0) {
-            // Nothing to zip — leave the run row untouched.
+    public static function assembleZip(
+        PayrollRun $run,
+        ?int $schoolId = null,
+        ?string $calculationRevision = null,
+        ?int $periodRevision = null,
+        ?string $buildId = null,
+        ?string $renderStatus = null,
+        array $payslipIds = [],
+    ): void {
+        $school = Tenant::current();
+        if (! $school instanceof School || $schoolId !== $school->id || $periodRevision === null
+            || $buildId === null || ! Str::isUuid($buildId) || $renderStatus === null || $payslipIds === []) {
             return;
         }
 
-        $zipRelative = self::artefactPath($run);
-        $zipAbsolute = (string) Storage::path($zipRelative);
-
-        // Make sure the parent dir exists.
-        $parentDir = dirname($zipRelative);
-        if (! Storage::exists($parentDir)) {
-            Storage::makeDirectory($parentDir);
-        }
-
-        $zip = new ZipArchive;
-        if ($zip->open($zipAbsolute, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-            return;
-        }
-
-        foreach ($files as $file) {
-            $contents = Storage::get($file);
-            if ($contents === null) {
-                continue;
+        DB::transaction(function () use ($run, $schoolId, $calculationRevision, $periodRevision, $buildId, $renderStatus, $payslipIds): void {
+            School::query()->whereKey($schoolId)->lockForUpdate()->firstOrFail();
+            $current = PayrollRun::query()->where('school_id', $schoolId)->whereKey($run->id)->lockForUpdate()->first();
+            if ($current === null || ! self::matchesRevision($current, $calculationRevision, $periodRevision, $renderStatus)) {
+                return;
             }
-            $zip->addFromString(basename($file), $contents);
+            $currentIds = array_map('intval', $current->payslips()->orderBy('id')->pluck('id')->all());
+            sort($payslipIds);
+            if ($currentIds !== $payslipIds) {
+                return;
+            }
+
+            $tempDir = self::tempDir($current, $buildId);
+            $documents = [];
+            foreach ($payslipIds as $id) {
+                $manifest = Storage::get($tempDir.'/'.$id.'.json');
+                if ($manifest === null || ! Storage::exists($tempDir.'/'.$id.'.pdf')) {
+                    return;
+                }
+                $data = json_decode($manifest, true, flags: JSON_THROW_ON_ERROR);
+                if (! is_array($data) || ! is_string($data['filename'] ?? null)
+                    || ! is_string($data['sha256'] ?? null)) {
+                    return;
+                }
+                $name = basename($data['filename']);
+                while (isset($documents[$name])) {
+                    $name = $id.'-'.$name;
+                }
+                $documents[$name] = ['path' => $tempDir.'/'.$id.'.pdf', 'sha256' => $data['sha256']];
+            }
+
+            $zipRelative = self::artefactPath($current, $buildId);
+            Storage::makeDirectory(dirname($zipRelative));
+            $zip = new ZipArchive;
+            if ($zip->open((string) Storage::path($zipRelative), ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+                throw new RuntimeException('The payslip ZIP could not be created.');
+            }
+            foreach ($documents as $name => $document) {
+                $bytes = Storage::get($document['path']);
+                if ($bytes === null || ! hash_equals($document['sha256'], hash('sha256', $bytes))
+                    || ! $zip->addFromString($name, $bytes)) {
+                    $zip->close();
+                    Storage::delete($zipRelative);
+                    throw new RuntimeException('A payslip could not be added to the ZIP.');
+                }
+            }
+            if (! $zip->close()) {
+                Storage::delete($zipRelative);
+                throw new RuntimeException('The payslip ZIP could not be completed.');
+            }
+
+            $current->forceFill(['bulk_pdf_zip_path' => $zipRelative, 'bulk_pdf_built_at' => now()])->save();
+            Storage::deleteDirectory($tempDir);
+        });
+    }
+
+    public static function matchesRevision(PayrollRun $run, ?string $calculationRevision, int $periodRevision, string $renderStatus): bool
+    {
+        return $run->calculation_revision === $calculationRevision
+            && $run->pay_period_revision === $periodRevision
+            && $run->status === $renderStatus
+            && app(PayslipDocument::class)->canRender($run);
+    }
+
+    public static function hasDownloadableZip(PayrollRun $run): bool
+    {
+        if (! app(PayslipDocument::class)->canRender($run) || $run->bulk_pdf_zip_path === null) {
+            return false;
         }
 
-        $zip->close();
+        $prefix = sprintf('payroll-runs/%d/%s/', $run->id, self::revisionKey($run));
+        $legacyFinal = in_array($run->status, [PayrollRun::STATUS_POSTED, PayrollRun::STATUS_VOIDED], true)
+            && $run->bulk_pdf_zip_path === sprintf('payroll-runs/%d/payslips.zip', $run->id);
 
-        // Persist the artefact pointer + timestamp.
-        $run->forceFill([
-            'bulk_pdf_zip_path' => $zipRelative,
-            'bulk_pdf_built_at' => now(),
-        ])->save();
-
-        // Clean up the per-job temp files now that they're inside the zip.
-        Storage::deleteDirectory($tempDir);
+        return (str_starts_with($run->bulk_pdf_zip_path, $prefix) || $legacyFinal)
+            && Storage::exists($run->bulk_pdf_zip_path);
     }
 
-    public static function tempDir(PayrollRun $run): string
+    public static function tempDir(PayrollRun $run, ?string $buildId = null): string
     {
-        return sprintf('bulk-pdf-tmp/%d', $run->id);
+        return sprintf('bulk-pdf-tmp/%d/%s/%s', $run->id, self::revisionKey($run), $buildId ?? 'legacy');
     }
 
-    public static function artefactPath(PayrollRun $run): string
+    public static function artefactPath(PayrollRun $run, ?string $buildId = null): string
     {
-        return sprintf('payroll-runs/%d/payslips.zip', $run->id);
+        return sprintf('payroll-runs/%d/%s/%s.zip', $run->id, self::revisionKey($run), $buildId ?? 'legacy');
+    }
+
+    private static function revisionKey(PayrollRun $run): string
+    {
+        return hash('sha256', json_encode([$run->calculation_revision, $run->pay_period_revision, $run->status], JSON_THROW_ON_ERROR));
     }
 }

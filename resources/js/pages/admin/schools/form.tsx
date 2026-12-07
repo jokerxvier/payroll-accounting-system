@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { SchoolForm } from '@/components/admin/school-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { index as schoolsIndex } from '@/routes/admin/schools';
@@ -23,7 +24,7 @@ export default function SchoolFormPage({ school, mode }: Props) {
         <>
             <Head title={title} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ADMIN"
                     title={title}
@@ -43,7 +44,7 @@ export default function SchoolFormPage({ school, mode }: Props) {
                 ) : (
                     <SchoolForm mode={{ kind: 'create' }} />
                 )}
-            </div>
+            </PageContainer>
         </>
     );
 }

@@ -1,3 +1,4 @@
+import type { CurrencyCode, CurrencyDisplay } from '@/types/currency';
 export type PayrollRunStatus =
     | 'draft'
     | 'computing'
@@ -13,6 +14,27 @@ export interface PayPeriodSummary {
     frequency: 'monthly' | 'semi_monthly';
     start_date: string;
     end_date: string;
+    cutoff_date?: string | null;
+    revision?: number;
+}
+
+export interface PayPeriodRunReference {
+    id: number;
+    status: PayrollRunStatus;
+}
+
+export interface PayPeriodDateEdit {
+    allowed: boolean;
+    blocking_runs: PayPeriodRunReference[];
+    affected_runs: PayPeriodRunReference[];
+    blocked_reason: string | null;
+}
+
+export interface PayPeriodRow extends PayPeriodSummary {
+    cutoff_date: string | null;
+    revision: number;
+    status: 'draft' | 'open' | 'closed';
+    date_edit: PayPeriodDateEdit;
 }
 
 /**
@@ -29,9 +51,14 @@ export interface PayrollRunActor {
 }
 
 export interface PayrollRunSummary {
+    currency?: CurrencyCode;
+    currency_display?: CurrencyDisplay;
     id: number;
     status: PayrollRunStatus;
     is_locked: boolean;
+    calculation_revision?: string | null;
+    calculation_error?: string | null;
+    is_current?: boolean;
     total_employees: number;
     total_employee_deductions_centavos: number;
     total_employer_contributions_centavos: number;
@@ -66,6 +93,10 @@ export interface PayrollRunCanFlags {
     post: boolean;
     void: boolean;
     delete: boolean;
+    recalculate?: boolean;
+    download_payslips?: boolean;
+    build_bulk_pdfs?: boolean;
+    manage_period_dates?: boolean;
 }
 
 export interface PayslipAuditLine {
@@ -77,6 +108,8 @@ export interface PayslipAuditLine {
 }
 
 export interface PayslipSummary {
+    currency?: CurrencyCode;
+    currency_display?: CurrencyDisplay;
     id: number;
     lms_staff_id: number;
     staff_name: string | null;

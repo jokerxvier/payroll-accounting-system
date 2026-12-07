@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Models\Pas\Invoice;
+use DomainException;
 
 /**
  * Keeps an invoice's lines auditable when the invoice is deleted.
@@ -25,6 +26,14 @@ final class InvoiceObserver
 {
     public function deleting(Invoice $invoice): void
     {
+        if ($invoice->replaces_invoice_id !== null || $invoice->replacementInvoice()->exists()) {
+            throw new DomainException('An invoice in a replacement history cannot be deleted. Edit the replacement draft instead.');
+        }
+
+        foreach ($invoice->attachments()->get() as $attachment) {
+            $attachment->delete();
+        }
+
         foreach ($invoice->lines()->get() as $line) {
             $line->delete();
         }

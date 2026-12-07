@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Accounting;
 
 use App\Models\Pas\JournalEntry;
+use App\Services\OrganisationCurrency;
+use App\Support\CurrencyFormatter;
 use Carbon\CarbonImmutable;
+use DomainException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -37,6 +40,9 @@ final class JournalEntryNumberAllocator
      */
     public function allocate(CarbonImmutable $date): string
     {
+        $school = CurrencyFormatter::school() ?? throw new DomainException('An organisation is required to allocate financial references.');
+        OrganisationCurrency::lock($school->id);
+
         $year = $date->format('Y');
         $prefix = "JE-{$year}-";
 

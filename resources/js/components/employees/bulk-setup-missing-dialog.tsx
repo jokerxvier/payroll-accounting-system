@@ -11,6 +11,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { CurrencyCode } from '@/contexts/currency-context';
 import { bulkSetupProfiles } from '@/routes/employees';
 
 /**
@@ -64,8 +65,8 @@ export function BulkSetupMissingDialog({
                                 doesn&apos;t have one yet.
                             </p>
                             <p>
-                                <strong>Defaults:</strong> ₱0.00 salary,
-                                Regular, Monthly, Active.
+                                <strong>Defaults:</strong> <CurrencyCode /> 0.00
+                                salary, Regular, Monthly, Active.
                             </p>
                             <p>
                                 Edit each profile via Quick edit afterwards to

@@ -29,6 +29,7 @@ import {
     SheetHeader,
     SheetTitle,
 } from '@/components/ui/sheet';
+import { CurrencyCode } from '@/contexts/currency-context';
 import type { EmployeeLoanRow, SubscriptionSchedule } from '@/types';
 
 /**
@@ -254,7 +255,7 @@ export function LoanEditSheet({
                                         aria-hidden="true"
                                         className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
                                     >
-                                        ₱
+                                        <CurrencyCode />
                                     </span>
                                     <Input
                                         id="principal_centavos"
@@ -278,7 +279,7 @@ export function LoanEditSheet({
                                             );
                                         }}
                                         placeholder="e.g. 30000.00"
-                                        className="pl-7 text-right tabular-nums"
+                                        className="pl-12 text-right tabular-nums"
                                         required
                                     />
                                 </div>
@@ -297,7 +298,7 @@ export function LoanEditSheet({
                                     aria-hidden="true"
                                     className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
                                 >
-                                    ₱
+                                    <CurrencyCode />
                                 </span>
                                 <Input
                                     id="monthly_amortization_centavos"
@@ -321,7 +322,7 @@ export function LoanEditSheet({
                                         );
                                     }}
                                     placeholder="e.g. 2500.00"
-                                    className="pl-7 text-right tabular-nums"
+                                    className="pl-12 text-right tabular-nums"
                                     required
                                 />
                             </div>

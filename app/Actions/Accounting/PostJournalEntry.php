@@ -10,6 +10,7 @@ use App\Models\Pas\JournalEntry;
 use App\Models\Pas\JournalEntryLine;
 use App\Services\Accounting\AccountingPeriodGuard;
 use App\Services\Accounting\JournalEntryNumberAllocator;
+use App\Services\OrganisationCurrency;
 use App\ValueObjects\Money;
 use DomainException;
 use Illuminate\Support\Collection;
@@ -43,11 +44,17 @@ final class PostJournalEntry
     ) {}
 
     /**
+     * `$actorUserId` is nullable because not every posting has a person
+     * behind it. A gateway webhook posts a receipt with no authenticated
+     * user, and `posted_by_user_id` is nullable with a foreign key to
+     * `pas_users` — so a sentinel like 0 would violate the constraint, while
+     * null records the truth: nobody clicked anything.
+     *
      * @throws DomainException Illegal status, malformed or empty lines.
      * @throws UnbalancedJournalEntryException Debits ≠ credits.
      * @throws ClosedAccountingPeriodException Period closed or missing.
      */
-    public function execute(JournalEntry $entry, int $actorUserId): JournalEntry
+    public function execute(JournalEntry $entry, ?int $actorUserId): JournalEntry
     {
         if (! $entry->isPostable()) {
             throw new DomainException(sprintf(
@@ -58,6 +65,11 @@ final class PostJournalEntry
         }
 
         return DB::transaction(function () use ($entry, $actorUserId): JournalEntry {
+            OrganisationCurrency::lock($entry->school_id);
+            $entry = JournalEntry::query()->where('school_id', $entry->school_id)->lockForUpdate()->findOrFail($entry->id);
+            if (! $entry->isPostable()) {
+                throw new DomainException('The journal entry has changed or was already posted.');
+            }
             /** @var Collection<int, JournalEntryLine> $lines */
             $lines = $entry->lines()->get();
 

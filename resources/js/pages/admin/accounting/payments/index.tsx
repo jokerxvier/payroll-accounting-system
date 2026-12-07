@@ -1,9 +1,19 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ChevronRight, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
+import {
+    ChevronRight,
+    Pencil,
+    Plus,
+    Search,
+    Trash2,
+    Wallet,
+    X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { PaymentStatusBadge } from '@/components/admin/payment-status-badge';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -15,9 +25,10 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
+import { Input } from '@/components/ui/input';
 import {
     Select,
     SelectContent,
@@ -33,6 +44,8 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useTableFilters } from '@/hooks/use-table-filters';
+import { show as journalShow } from '@/routes/admin/journal-entries';
 import {
     create as paymentCreate,
     destroy as paymentDestroy,
@@ -54,25 +67,48 @@ export default function PaymentIndex({
 
     const isReceipt = filters.type === 'receipt';
 
-    /** Every navigation carries both filters, so changing one never drops the other. */
-    const navigate = (patch: {
-        type?: PaymentType;
-        status?: string | null;
-        page?: number;
-    }): void => {
+    /*
+     * The shared filter hook rather than another hand-rolled navigate().
+     *
+     * It does what the previous local function did — merge a patch, drop empty
+     * values, preserve scroll and state — and adds the debounce a text search
+     * needs. `type` always has a value, so it survives the empty-stripping and
+     * keeps selecting which list you are looking at.
+     */
+    const {
+        filters: current,
+        apply,
+        applyDebounced,
+    } = useTableFilters(
+        {
+            type: filters.type,
+            search: filters.search ?? '',
+            status: filters.status ?? '',
+            from: filters.from ?? '',
+            to: filters.to ?? '',
+        },
+        paymentIndex().url,
+    );
+
+    // `type` is excluded on purpose: it picks which list you are on, not how
+    // it is narrowed, so Clear must not reset it.
+    const hasFilters =
+        current.search !== '' ||
+        current.status !== '' ||
+        current.from !== '' ||
+        current.to !== '';
+
+    /** Paging carries the filters but never joins them — see the hook's note. */
+    const goPage = (page: number): void => {
         const query: Record<string, string | number> = {
-            type: patch.type ?? filters.type,
+            type: current.type,
+            page,
         };
 
-        const status =
-            patch.status === undefined ? filters.status : patch.status;
-
-        if (status) {
-            query.status = status;
-        }
-
-        if (patch.page) {
-            query.page = patch.page;
+        for (const key of ['search', 'status', 'from', 'to'] as const) {
+            if (current[key]) {
+                query[key] = current[key];
+            }
         }
 
         router.get(paymentIndex().url, query, {
@@ -107,7 +143,7 @@ export default function PaymentIndex({
         <>
             <Head title={isReceipt ? 'Receipts' : 'Payments out'} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={isReceipt ? 'Receipts' : 'Payments out'}
@@ -137,12 +173,34 @@ export default function PaymentIndex({
                 />
 
                 <div className="flex flex-wrap items-center gap-3">
+                    {/*
+                      First in the row because it is the widest net. The
+                      others narrow a list; this one finds a thing.
+                    */}
+                    <div className="relative w-[16rem]">
+                        <Search className="absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                            type="search"
+                            aria-label="Search payments"
+                            placeholder="Reference, payer or note…"
+                            defaultValue={current.search}
+                            className="pl-8"
+                            onChange={(e) =>
+                                applyDebounced({ search: e.target.value })
+                            }
+                        />
+                    </div>
+
                     <Select
-                        value={filters.type}
+                        value={current.type}
                         onValueChange={(value) =>
-                            navigate({
+                            // Status resets with the direction, as it did
+                            // before: it is a per-list narrowing. The search
+                            // survives — looking for the same payer's bills
+                            // after their receipts is a fair next move.
+                            apply({
                                 type: value as PaymentType,
-                                status: null,
+                                status: '',
                             })
                         }
                     >
@@ -163,9 +221,9 @@ export default function PaymentIndex({
                     </Select>
 
                     <Select
-                        value={filters.status ?? ALL}
+                        value={current.status === '' ? ALL : current.status}
                         onValueChange={(value) =>
-                            navigate({ status: value === ALL ? null : value })
+                            apply({ status: value === ALL ? '' : value })
                         }
                     >
                         <SelectTrigger
@@ -181,6 +239,58 @@ export default function PaymentIndex({
                             <SelectItem value="voided">Voided</SelectItem>
                         </SelectContent>
                     </Select>
+
+                    {/*
+                      Bounds are inclusive at both ends, and either can stand
+                      alone — "everything since March" is as common a question
+                      as a closed range, so neither picker requires the other.
+                    */}
+                    <div className="flex items-center gap-2">
+                        <DatePicker
+                            id="filter-from"
+                            value={current.from}
+                            onChange={(value) => apply({ from: value })}
+                            placeholder="From"
+                            className="w-[10.5rem]"
+                        />
+                        <span className="text-xs text-muted-foreground">
+                            to
+                        </span>
+                        <DatePicker
+                            id="filter-to"
+                            value={current.to}
+                            onChange={(value) => apply({ to: value })}
+                            placeholder="To"
+                            className="w-[10.5rem]"
+                        />
+                    </div>
+
+                    {/*
+                      Only when something is actually filtered. A permanent
+                      Clear on an unfiltered list is a control that does
+                      nothing, and it reads as though a filter is on.
+                      `type` is deliberately not reset — it selects which list
+                      you are looking at, not how it is narrowed.
+                    */}
+                    {hasFilters && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-muted-foreground"
+                            onClick={() =>
+                                apply({
+                                    search: '',
+                                    status: '',
+                                    from: '',
+                                    to: '',
+                                })
+                            }
+                        >
+                            <X className="mr-1 h-3.5 w-3.5" />
+                            Clear filters
+                        </Button>
+                    )}
 
                     <span className="text-xs text-muted-foreground tabular-nums">
                         {payments.total}{' '}
@@ -248,6 +358,9 @@ export default function PaymentIndex({
                                             <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">
                                                 Status
                                             </TableHead>
+                                            <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">
+                                                Ledger
+                                            </TableHead>
                                             <TableHead className="sr-only text-right">
                                                 Actions
                                             </TableHead>
@@ -294,6 +407,39 @@ export default function PaymentIndex({
                                                         status={row.status}
                                                     />
                                                 </TableCell>
+                                                {/*
+                                                  The bridge from the receipt
+                                                  to the books. A draft has
+                                                  written nothing yet, so it
+                                                  shows a dash rather than an
+                                                  empty cell that reads as
+                                                  missing data.
+                                                */}
+                                                <TableCell className="font-mono text-xs">
+                                                    {row.journal_entry ? (
+                                                        <Link
+                                                            href={
+                                                                journalShow({
+                                                                    journalEntry:
+                                                                        row
+                                                                            .journal_entry
+                                                                            .id,
+                                                                }).url
+                                                            }
+                                                            className="underline underline-offset-4 hover:text-foreground"
+                                                        >
+                                                            {
+                                                                row
+                                                                    .journal_entry
+                                                                    .entry_number
+                                                            }
+                                                        </Link>
+                                                    ) : (
+                                                        <span className="text-muted-foreground">
+                                                            —
+                                                        </span>
+                                                    )}
+                                                </TableCell>
                                                 <TableCell className="text-right">
                                                     <RowActions
                                                         row={row}
@@ -317,9 +463,7 @@ export default function PaymentIndex({
                             variant="outline"
                             size="sm"
                             disabled={payments.current_page === 1}
-                            onClick={() =>
-                                navigate({ page: payments.current_page - 1 })
-                            }
+                            onClick={() => goPage(payments.current_page - 1)}
                         >
                             Previous
                         </Button>
@@ -332,15 +476,13 @@ export default function PaymentIndex({
                             disabled={
                                 payments.current_page === payments.last_page
                             }
-                            onClick={() =>
-                                navigate({ page: payments.current_page + 1 })
-                            }
+                            onClick={() => goPage(payments.current_page + 1)}
                         >
                             Next
                         </Button>
                     </div>
                 ) : null}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}
@@ -441,26 +583,6 @@ function RowActions({
             </Button>
         </div>
     );
-}
-
-export function PaymentStatusBadge({
-    status,
-}: {
-    status: PaymentRow['status'];
-}) {
-    if (status === 'posted') {
-        return (
-            <Badge className="bg-success/15 text-success hover:bg-success/15">
-                Posted
-            </Badge>
-        );
-    }
-
-    if (status === 'voided') {
-        return <Badge variant="secondary">Voided</Badge>;
-    }
-
-    return <Badge variant="outline">Draft</Badge>;
 }
 
 PaymentIndex.layout = {

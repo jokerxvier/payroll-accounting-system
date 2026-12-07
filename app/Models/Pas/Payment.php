@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Models\User;
 use App\Services\Accounting\InvoiceBalanceService;
 use App\ValueObjects\Money;
@@ -36,6 +37,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * deleted — they are the record of what was applied, and they stop counting
  * on their own once the payment is no longer posted.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property string $type
@@ -59,6 +61,7 @@ final class Payment extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<PaymentFactory> */
     use HasFactory;
@@ -112,11 +115,16 @@ final class Payment extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'type',
         'contact_id',
         'payment_date',
         'amount_centavos',
         'allocated_centavos',
+        'fee_centavos',
+        'fee_account_id',
+        'gateway_provider',
+        'gateway_reference',
         'cash_account_id',
         'method',
         'reference',
@@ -145,6 +153,8 @@ final class Payment extends Model
             'payment_date' => 'immutable_date',
             'amount_centavos' => 'integer',
             'allocated_centavos' => 'integer',
+            'fee_centavos' => 'integer',
+            'fee_account_id' => 'integer',
             'cash_account_id' => 'integer',
             'journal_entry_id' => 'integer',
             'posted_at' => 'immutable_datetime',
@@ -221,12 +231,12 @@ final class Payment extends Model
 
     public function amount(): Money
     {
-        return Money::fromCentavos($this->amount_centavos);
+        return Money::fromCentavos($this->amount_centavos, $this->currency);
     }
 
     public function allocated(): Money
     {
-        return Money::fromCentavos($this->allocated_centavos);
+        return Money::fromCentavos($this->allocated_centavos, $this->currency);
     }
 
     /**
@@ -255,6 +265,47 @@ final class Payment extends Model
     public function scopeOfType(Builder $query, string $type): Builder
     {
         return $query->where('type', $type);
+    }
+
+    /**
+     * Free-text lookup across a payment and its payer.
+     *
+     * A payment carries no narration — unlike a journal entry, its story is in
+     * the columns — so the useful fields are the two references somebody reads
+     * off a deposit slip, the free-text note, and the payer's NAME, which lives
+     * on the related contact rather than here.
+     *
+     * The name match is `orWhereHas`, not a join: a join would multiply rows
+     * when a payment is allocated across several invoices, and the paginator
+     * would then report a count that does not match what it renders.
+     *
+     * The wrapping closure is load-bearing rather than stylistic. Without it
+     * the `orWhere` chain escapes the type, status and date predicates the
+     * caller has already applied, and a search inside receipts would quietly
+     * return disbursements.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeMatching(Builder $query, string $term): Builder
+    {
+        $term = trim($term);
+
+        if ($term === '') {
+            return $query;
+        }
+
+        $like = '%'.$term.'%';
+
+        return $query->where(function (Builder $inner) use ($like): void {
+            $inner->where('reference', 'like', $like)
+                ->orWhere('gateway_reference', 'like', $like)
+                ->orWhere('notes', 'like', $like)
+                ->orWhereHas(
+                    'contact',
+                    fn (Builder $contact) => $contact->where('name', 'like', $like),
+                );
+        });
     }
 
     /**

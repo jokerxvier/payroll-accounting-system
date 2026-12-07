@@ -10,13 +10,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 /*
- * Pins the role + edit-eligibility matrix for StatutoryContributionPolicy.
- *
- *   - super-admin, payroll-officer, and hr all manage the rate tables —
- *     they can read, create, update, and void.
- *   - update + void additionally require $row->isEditable() — voided or
- *     past-dated or superseded rows reject mutation for every role.
- *   - auditor + employee get a flat denial across the board.
+ * Existing payroll roles retain reads; native platform administrators alone
+ * change shared rates. Endpoint tests also enforce historical-row immutability.
  */
 
 function policyAuthAs(string $role): User
@@ -36,15 +31,15 @@ function editableContribution(): StatutoryContribution
     ]);
 }
 
-it('allows super-admin every action on an editable row', function () {
+it('retains super-admin reads while denying shared-rate changes', function () {
     $user = policyAuthAs('super-admin');
     $row = editableContribution();
 
     expect($user->can('viewAny', StatutoryContribution::class))->toBeTrue()
         ->and($user->can('view', $row))->toBeTrue()
-        ->and($user->can('create', StatutoryContribution::class))->toBeTrue()
-        ->and($user->can('update', $row))->toBeTrue()
-        ->and($user->can('void', $row))->toBeTrue();
+        ->and($user->can('create', StatutoryContribution::class))->toBeFalse()
+        ->and($user->can('update', $row))->toBeFalse()
+        ->and($user->can('void', $row))->toBeFalse();
 });
 
 it('denies update and void on a past-dated row even for super-admin', function () {
@@ -84,15 +79,15 @@ it('denies update and void on a voided row even for super-admin', function () {
         ->and($user->can('void', $row))->toBeFalse();
 });
 
-it('allows full management for payroll-officer and hr on editable rows', function (string $role) {
+it('retains payroll-officer and hr reads while denying shared-rate changes', function (string $role) {
     $user = policyAuthAs($role);
     $row = editableContribution();
 
     expect($user->can('viewAny', StatutoryContribution::class))->toBeTrue()
         ->and($user->can('view', $row))->toBeTrue()
-        ->and($user->can('create', StatutoryContribution::class))->toBeTrue()
-        ->and($user->can('update', $row))->toBeTrue()
-        ->and($user->can('void', $row))->toBeTrue();
+        ->and($user->can('create', StatutoryContribution::class))->toBeFalse()
+        ->and($user->can('update', $row))->toBeFalse()
+        ->and($user->can('void', $row))->toBeFalse();
 })->with([
     'payroll-officer',
     'hr',
@@ -111,3 +106,15 @@ it('denies every action for auditor and employee', function (string $role) {
     'auditor',
     'employee',
 ]);
+
+it('permits shared-rate changes for native platform administrators only', function (): void {
+    $native = User::factory()->withoutLmsMirror()->create()->refresh();
+    $native->assignRole('platform-admin');
+    $lms = policyAuthAs('platform-admin');
+    $row = editableContribution();
+    expect($native->can('create', StatutoryContribution::class))->toBeTrue()
+        ->and($native->can('update', $row))->toBeTrue()
+        ->and($native->can('void', $row))->toBeTrue()
+        ->and($lms->can('create', StatutoryContribution::class))->toBeFalse()
+        ->and($lms->can('update', $row))->toBeFalse();
+});

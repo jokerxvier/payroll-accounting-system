@@ -9,6 +9,7 @@ use App\Actions\Accounting\PostPayment;
 use App\Actions\Accounting\VoidPayment;
 use App\Exceptions\ClosedAccountingPeriodException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Accounting\AccountingDocumentCreateRequest;
 use App\Http\Requests\Admin\Accounting\PaymentRequest;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
@@ -16,6 +17,9 @@ use App\Models\Pas\Invoice;
 use App\Models\Pas\Payment;
 use App\Models\Pas\PaymentAllocation;
 use App\Services\Accounting\InvoiceBalanceService;
+use App\Services\Accounting\PaymentAcknowledgementView;
+use App\Services\OrganisationCurrency;
+use App\Support\DayBoundary;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -44,6 +48,8 @@ final class PaymentController extends Controller
 {
     private const PER_PAGE = 25;
 
+    public function __construct(private readonly PaymentAcknowledgementView $acknowledgements) {}
+
     public function index(Request $request): Response
     {
         Gate::authorize('viewAny', Payment::class);
@@ -51,14 +57,34 @@ final class PaymentController extends Controller
         $type = (string) $request->query('type', Payment::TYPE_RECEIPT);
         $type = in_array($type, Payment::TYPES, true) ? $type : Payment::TYPE_RECEIPT;
         $status = (string) $request->query('status', '');
+        $search = trim((string) $request->query('search', ''));
+
+        // Bounds are inclusive at both ends, and go through DayBoundary
+        // rather than a bare 'Y-m-d': a `date` column compared to a plain
+        // date string drops the last day of the range under SQLite.
+        $from = DayBoundary::parse($request->query('from'));
+        $to = DayBoundary::parse($request->query('to'));
+
+        $after = $from !== null ? DayBoundary::start($from) : null;
+        $before = $to !== null ? DayBoundary::end($to) : null;
 
         $payments = Payment::query()
-            ->with(['contact:id,name', 'cashAccount:id,code,name'])
+            // `journalEntry` joins the list to the books: a posted payment
+            // shows the entry it wrote, so somebody reconciling can get from
+            // the receipt to the ledger without opening the payment first.
+            ->with([
+                'contact:id,name',
+                'cashAccount:id,code,name',
+                'journalEntry:id,entry_number,status',
+            ])
             ->ofType($type)
             ->when(
                 in_array($status, Payment::STATUSES, true),
                 fn ($query) => $query->where('status', $status),
             )
+            ->matching($search)
+            ->when($after !== null, fn ($query) => $query->where('payment_date', '>=', $after))
+            ->when($before !== null, fn ($query) => $query->where('payment_date', '<=', $before))
             ->orderByDesc('payment_date')
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE)
@@ -69,7 +95,10 @@ final class PaymentController extends Controller
             'payments' => $payments,
             'filters' => [
                 'type' => $type,
+                'search' => $search !== '' ? $search : null,
                 'status' => $status !== '' ? $status : null,
+                'from' => $from?->toDateString(),
+                'to' => $to?->toDateString(),
             ],
             'can' => [
                 'create' => Gate::allows('create', Payment::class),
@@ -77,7 +106,7 @@ final class PaymentController extends Controller
         ]);
     }
 
-    public function create(Request $request): Response
+    public function create(AccountingDocumentCreateRequest $request): Response
     {
         Gate::authorize('create', Payment::class);
 
@@ -93,6 +122,7 @@ final class PaymentController extends Controller
 
         return Inertia::render('admin/accounting/payments/create', [
             'type' => $type,
+            'initialContactId' => $contactId,
             ...$this->formOptions($type, $contactId),
         ]);
     }
@@ -128,7 +158,7 @@ final class PaymentController extends Controller
         $payment->load([
             'contact:id,name,tin,email',
             'cashAccount:id,code,name',
-            'allocations.invoice:id,number,type,issue_date,total_centavos,amount_paid_centavos,status',
+            'allocations.invoice:id,number,type,issue_date,total_centavos,amount_paid_centavos,amount_credited_centavos,status',
             'journalEntry:id,entry_number,status',
         ]);
 
@@ -185,6 +215,9 @@ final class PaymentController extends Controller
 
         try {
             DB::transaction(function () use ($payment, $data, $allocator): void {
+                OrganisationCurrency::lock($payment->school_id);
+                $payment = Payment::query()->where('school_id', $payment->school_id)->lockForUpdate()->findOrFail($payment->id);
+                $this->assertMutable($payment);
                 $payment->update($this->attributes($data));
 
                 $allocator->execute($payment, (array) $data['allocations']);
@@ -206,6 +239,9 @@ final class PaymentController extends Controller
         $type = $payment->type;
 
         DB::transaction(function () use ($payment, $balances): void {
+            OrganisationCurrency::lock($payment->school_id);
+            $payment = Payment::query()->where('school_id', $payment->school_id)->lockForUpdate()->findOrFail($payment->id);
+            $this->assertMutable($payment);
             // Recompute before the delete, while the allocations are still
             // readable. A draft's allocations count for nothing, so nothing
             // moves — but an invoice whose only allocation came from this
@@ -312,6 +348,7 @@ final class PaymentController extends Controller
     {
         return [
             'id' => $payment->id,
+            'currency' => $payment->currency,
             'type' => $payment->type,
             'contact_name' => $payment->contact?->name,
             'payment_date' => $payment->payment_date->toDateString(),
@@ -322,6 +359,12 @@ final class PaymentController extends Controller
             'reference' => $payment->reference,
             'cash_account_name' => $payment->cashAccount?->name,
             'status' => $payment->status,
+            // Null until the payment is posted, which is the honest answer:
+            // a draft has written nothing to the books yet.
+            'journal_entry' => $payment->journalEntry === null ? null : [
+                'id' => $payment->journalEntry->id,
+                'entry_number' => $payment->journalEntry->entry_number,
+            ],
             // Per-row permissions so the list offers exactly the actions that
             // are legal for each payment.
             //
@@ -342,8 +385,14 @@ final class PaymentController extends Controller
      */
     private function detail(Payment $payment): array
     {
+        $summary = $this->summarise($payment);
+        $acknowledgement = $this->acknowledgements->forPayment($payment);
+
         return [
-            ...$this->summarise($payment),
+            ...$summary,
+            'acknowledgement' => $acknowledgement,
+            'acknowledgement_error' => $acknowledgement === null ? $this->acknowledgements->creationError($payment) : null,
+            'can' => [...$summary['can'], 'create_acknowledgement' => $acknowledgement === null && $this->acknowledgements->canCreateFor($payment)],
             'notes' => $payment->notes,
             'posted_at' => $payment->posted_at?->toIso8601String(),
             'voided_at' => $payment->voided_at?->toIso8601String(),
@@ -395,6 +444,10 @@ final class PaymentController extends Controller
                 ->orderBy('name')
                 ->get(['id', 'name', 'tin']),
             'cashAccountOptions' => $this->cashAccountOptions(),
+            // Dev/demo affordance only — super-admin outside production. The
+            // form composes a draft from the options above rather than from a
+            // fixture, so what it fills is always real data for this tenant.
+            'canDemoFill' => Gate::allows('dev.demo-fill'),
             'outstandingInvoices' => $contactId === null
                 ? []
                 : $this->outstandingInvoicesFor($type, $contactId),
@@ -421,7 +474,7 @@ final class PaymentController extends Controller
             ->where('contact_id', $contactId)
             ->orderBy('issue_date')
             ->orderBy('id')
-            ->get(['id', 'number', 'issue_date', 'due_date', 'total_centavos', 'amount_paid_centavos'])
+            ->get(['id', 'number', 'issue_date', 'due_date', 'total_centavos', 'amount_paid_centavos', 'amount_credited_centavos'])
             ->map(fn (Invoice $invoice): array => [
                 'id' => $invoice->id,
                 'number' => $invoice->number,

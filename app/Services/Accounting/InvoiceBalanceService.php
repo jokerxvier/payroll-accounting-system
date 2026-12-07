@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Accounting;
 
+use App\Models\Pas\CreditNoteAllocation;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\Payment;
 use App\Models\Pas\PaymentAllocation;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The single place an invoice's paid amount and payment status are derived.
@@ -40,10 +42,12 @@ final class InvoiceBalanceService
         }
 
         $paid = $this->allocatedCentavosFor($invoice);
+        $credited = $this->creditedCentavosFor($invoice);
 
         $invoice->forceFill([
             'amount_paid_centavos' => $paid,
-            'status' => $this->statusFor($invoice, $paid),
+            'amount_credited_centavos' => $credited,
+            'status' => $this->statusFor($invoice, $paid + $credited),
         ])->save();
 
         return $invoice;
@@ -58,10 +62,12 @@ final class InvoiceBalanceService
      */
     public function recomputeFor(Payment $payment): void
     {
-        $invoiceIds = $payment->allocations()->pluck('invoice_id')->unique();
+        $invoiceIds = $payment->allocations()->lockForUpdate()->pluck('invoice_id')->unique();
 
         Invoice::query()
             ->whereIn('id', $invoiceIds)
+            ->orderBy('id')
+            ->lockForUpdate()
             ->get()
             ->each(fn (Invoice $invoice) => $this->recompute($invoice));
     }
@@ -73,8 +79,13 @@ final class InvoiceBalanceService
     public function allocatedCentavosFor(Invoice $invoice): int
     {
         return (int) PaymentAllocation::query()
-            ->where('invoice_id', $invoice->getKey())
-            ->whereHas('payment', fn ($query) => $query->where('status', Payment::STATUS_POSTED))
+            ->join('pas_payments', 'pas_payments.id', '=', 'pas_payment_allocations.payment_id')
+            ->where('pas_payment_allocations.school_id', $invoice->school_id)
+            ->where('pas_payments.school_id', $invoice->school_id)
+            ->where('pas_payment_allocations.invoice_id', $invoice->getKey())
+            ->where('pas_payments.status', Payment::STATUS_POSTED)
+            ->when(DB::transactionLevel() > 0, fn ($query) => $query->lockForUpdate())
+            ->get(['pas_payment_allocations.amount_centavos'])
             ->sum('amount_centavos');
     }
 
@@ -87,15 +98,31 @@ final class InvoiceBalanceService
      */
     public function remainingCentavosFor(Invoice $invoice): int
     {
-        return $invoice->total_centavos - $this->allocatedCentavosFor($invoice);
+        return $invoice->total_centavos - $this->allocatedCentavosFor($invoice) - $this->creditedCentavosFor($invoice);
+    }
+
+    public function creditedCentavosFor(Invoice $invoice): int
+    {
+        return (int) CreditNoteAllocation::query()
+            ->join('pas_credit_notes', 'pas_credit_notes.id', '=', 'pas_credit_note_allocations.credit_note_id')
+            ->where('pas_credit_note_allocations.school_id', $invoice->school_id)
+            ->where('pas_credit_notes.school_id', $invoice->school_id)
+            ->where('pas_credit_note_allocations.invoice_id', $invoice->id)
+            ->whereNull('pas_credit_note_allocations.reversal_date')
+            ->where('pas_credit_notes.status', 'approved')
+            ->when(DB::transactionLevel() > 0, fn ($query) => $query->lockForUpdate())
+            ->get(['pas_credit_note_allocations.amount_centavos'])
+            ->sum('amount_centavos');
     }
 
     /**
      * The status a given paid amount implies.
      *
-     * `sent` is preserved when the document has been sent, so a future send
-     * flow is not silently undone the first time someone pays. Nothing writes
-     * `sent_at` today, so in practice this falls back to `approved`.
+     * `sent` is preserved when the document has been sent, so the send is not
+     * silently undone the first time someone pays. Two things write `sent_at`:
+     * `SendInvoiceEmail`, and `RecordOpeningItems`, which stamps it at the
+     * cutover — an invoice a school was already chasing before it moved has
+     * plainly been sent, whoever sent it.
      */
     private function statusFor(Invoice $invoice, int $paidCentavos): string
     {

@@ -57,7 +57,7 @@ function runForLedger(string $end = '2026-08-31'): PayrollRun
 
     return PayrollRun::factory()->create([
         'pay_period_id' => $period->id,
-        'status' => PayrollRun::STATUS_COMPUTED,
+        'status' => PayrollRun::STATUS_APPROVED,
     ]);
 }
 

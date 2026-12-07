@@ -22,9 +22,11 @@ use Spatie\Permission\PermissionRegistrar;
  *  - platform-admin    — payroll-native cross-tenant operator (no LMS counterpart).
  *                        Holds the school switcher and /admin/schools registry.
  *                        Only assignable to pas_users rows where lms_user_id IS NULL.
- *  - super-admin       — school-scoped admin originating from an LMS. Approves
- *                        payroll runs, manages catalog within their school. NO
- *                        cross-tenant powers.
+ *  - super-admin       — school administrator, appointed by a platform admin
+ *                        or retained from the existing LMS baseline until an
+ *                        explicit override. No cross-tenant powers.
+ *  - payroll-approver  — school-appointed reviewer. Can approve another
+ *                        preparer's payroll; cannot post, void or manage roles.
  *  - payroll-officer / hr / auditor / employee — LMS-derived, school-scoped.
  *  - accountant        — Phase 5 ledger operator. Seeded but NOT yet reachable:
  *                        no LMS role maps to it in config/payroll.php, and
@@ -46,6 +48,7 @@ final class RoleSeeder extends Seeder
             'platform-admin',
             'super-admin',
             'payroll-officer',
+            'payroll-approver',
             'accountant',
             'hr',
             'auditor',

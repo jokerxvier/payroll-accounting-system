@@ -1,8 +1,9 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
 import { CheckCircle2, Loader2, Plug, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { toast } from 'sonner';
+import { CurrencySelect } from '@/components/currency-select';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
@@ -65,9 +66,10 @@ function getXsrfToken(): string | null {
     return match ? decodeURIComponent(match[2]) : null;
 }
 
-function buildDefaults(mode: Mode): FormShape {
+function buildDefaults(mode: Mode, defaultCurrency: string): FormShape {
     if (mode.kind === 'create') {
         return {
+            base_currency: defaultCurrency,
             name: '',
             slug: '',
             domain: '',
@@ -84,6 +86,7 @@ function buildDefaults(mode: Mode): FormShape {
     const row = mode.school;
 
     return {
+        base_currency: row.base_currency ?? 'PHP',
         name: row.name,
         slug: row.slug,
         domain: row.domain ?? '',
@@ -101,7 +104,15 @@ function buildDefaults(mode: Mode): FormShape {
 }
 
 export function SchoolForm({ mode }: SchoolFormProps) {
-    const form = useForm<FormShape>(buildDefaults(mode));
+    const { currencyOptions = [] } = usePage().props;
+    const enabledCurrencies = currencyOptions.filter(
+        (currency) => currency.is_enabled,
+    );
+    const defaultCurrency =
+        enabledCurrencies.find((currency) => currency.code === 'PHP')?.code ??
+        enabledCurrencies[0]?.code ??
+        '';
+    const form = useForm<FormShape>(buildDefaults(mode, defaultCurrency));
     const isEdit = mode.kind === 'edit';
 
     const [testing, setTesting] = useState(false);
@@ -239,6 +250,26 @@ export function SchoolForm({ mode }: SchoolFormProps) {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                    {!isEdit && (
+                        <div className="grid gap-2">
+                            <Label htmlFor="base_currency">
+                                Organization currency
+                            </Label>
+                            <CurrencySelect
+                                value={form.data.base_currency}
+                                onChange={(value) =>
+                                    form.setData('base_currency', value)
+                                }
+                                invalid={!!form.errors.base_currency}
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                Choose before monetary defaults are created.
+                                Payroll and accounting share this currency; no
+                                conversion is performed.
+                            </p>
+                            <InputError message={form.errors.base_currency} />
+                        </div>
+                    )}
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="grid gap-2">
                             <Label htmlFor="name">Name</Label>

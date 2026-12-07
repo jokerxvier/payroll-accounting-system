@@ -32,6 +32,13 @@ final class VoidPayrollRunAction
         }
 
         return DB::transaction(function () use ($run, $actorUserId): PayrollRun {
+            $lock = app(LockPayrollRunAction::class);
+            $locked = $lock->execute($run);
+            $lock->assertUnchanged($run, $locked);
+            $run = $locked;
+            if (! $run->isVoidable() || $run->pay_period_revision !== $run->payPeriod?->revision) {
+                throw new DomainException('The payroll status changed. Reload before continuing.');
+            }
             $run->forceFill([
                 'status' => PayrollRun::STATUS_VOIDED,
                 'voided_at' => now(),

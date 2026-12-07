@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Imports\EmployeeBulkEditImport;
 use App\Models\Pas\AuditLog;
 use App\Models\Pas\EmployeeProfile;
+use App\Support\CurrencyFormatter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +17,7 @@ use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Maatwebsite\Excel\Facades\Excel;
+use Spatie\Multitenancy\Models\Tenant;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
@@ -46,6 +48,7 @@ final class EmployeeBulkImportController extends Controller
             'parsed' => session('employee_bulk_import.parsed'),
             'token' => session('employee_bulk_import.token'),
             'sourceFilename' => session('employee_bulk_import.source_filename'),
+            'currency' => CurrencyFormatter::code(),
         ]);
     }
 
@@ -80,6 +83,8 @@ final class EmployeeBulkImportController extends Controller
             'employee_bulk_import.parsed' => $import->parsed(),
             'employee_bulk_import.token' => $token,
             'employee_bulk_import.source_filename' => $request->file('file')?->getClientOriginalName(),
+            'employee_bulk_import.school_id' => Tenant::current()?->getKey(),
+            'employee_bulk_import.currency' => CurrencyFormatter::code(),
         ]);
 
         return redirect()->route('admin.employees.import.index');
@@ -91,7 +96,9 @@ final class EmployeeBulkImportController extends Controller
             abort(403);
         }
 
-        if (session('employee_bulk_import.token') !== $token) {
+        if (session('employee_bulk_import.token') !== $token
+            || session('employee_bulk_import.school_id') !== Tenant::current()?->getKey()
+            || session('employee_bulk_import.currency', 'PHP') !== CurrencyFormatter::code()) {
             return redirect()
                 ->route('admin.employees.import.index')
                 ->withErrors(['token' => 'Preview is no longer valid. Re-upload the file.']);

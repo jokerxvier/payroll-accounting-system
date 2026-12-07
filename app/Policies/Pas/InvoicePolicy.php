@@ -6,6 +6,7 @@ namespace App\Policies\Pas;
 
 use App\Models\Pas\Invoice;
 use App\Models\User;
+use App\Services\Accounting\InvoiceReissueRules;
 
 /**
  * Authorization for invoices and bills.
@@ -68,7 +69,14 @@ final class InvoicePolicy
     public function delete(User $user, Invoice $invoice): bool
     {
         return $user->hasAnyRole(AccountingRoles::MANAGE)
-            && $invoice->isMutable();
+            && $invoice->isMutable()
+            && $invoice->replaces_invoice_id === null;
+    }
+
+    public function reissue(User $user, Invoice $invoice): bool
+    {
+        return $this->create($user) && $this->void($user, $invoice)
+            && app(InvoiceReissueRules::class)->refusal($invoice) === null;
     }
 
     /**
@@ -94,6 +102,26 @@ final class InvoicePolicy
     {
         return $user->hasAnyRole(AccountingRoles::POST_LEDGER)
             && $invoice->isVoidable();
+    }
+
+    /**
+     * Email the document to the person who has to pay it.
+     *
+     * `MANAGE` rather than `POST_LEDGER`: this is customer correspondence, not
+     * a posting, and the officer who typed the invoice is usually the one
+     * chasing it. Auditors are read-only and stay out.
+     *
+     * Sales only — a purchase bill is the supplier's own document, there is
+     * nobody to send it to, and `MintInvoicePayToken` refuses to build a pay
+     * link for one. Issued only, which `isIssued()` already reads as
+     * "approved or later, and not voided": a draft is not yet a claim on
+     * anybody, and it can still change after it lands in an inbox.
+     */
+    public function send(User $user, Invoice $invoice): bool
+    {
+        return $invoice->isSales()
+            && $invoice->isIssued()
+            && $user->hasAnyRole(AccountingRoles::MANAGE);
     }
 
     /**

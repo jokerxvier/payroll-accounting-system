@@ -13,7 +13,7 @@ uses(RefreshDatabase::class);
  * PATCH /admin/contribution-tables/{contribution}
  *
  * Pinned behaviors:
- *  - Auth + role gates: only super-admin may PATCH.
+ *  - Auth + role gates: only platform-admin may PATCH.
  *  - Editability gate: 403 on past-dated, superseded, or voided rows. The
  *    FormRequest's authorize() calls the policy so non-editable rows
  *    short-circuit BEFORE validation runs.
@@ -29,7 +29,7 @@ uses(RefreshDatabase::class);
 
 function updateAuthAs(string $role): User
 {
-    $user = User::factory()->create();
+    $user = User::factory()->withoutLmsMirror()->create()->refresh();
     $user->syncRoles([$role]);
 
     return $user;
@@ -86,7 +86,7 @@ it('redirects unauthenticated users to login on update', function () {
         ->assertRedirect('/login');
 });
 
-it('allows payroll-officer and hr to update an editable row', function (string $role) {
+it('forbids payroll-officer and hr to update an editable row', function (string $role) {
     $user = updateAuthAs($role);
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => CarbonImmutable::now()->addDays(7)->toDateString(),
@@ -95,7 +95,7 @@ it('allows payroll-officer and hr to update an editable row', function (string $
 
     $this->actingAs($user)
         ->patch("/admin/contribution-tables/{$row->id}", validSssPatchPayload($row->effective_from->toDateString()))
-        ->assertRedirect("/admin/contribution-tables/{$row->id}");
+        ->assertForbidden();
 })->with([
     'payroll-officer',
     'hr',
@@ -116,8 +116,8 @@ it('forbids update for auditor and employee', function (string $role) {
     'employee',
 ]);
 
-it('forbids update on a past-dated row even for super-admin', function () {
-    $user = updateAuthAs('super-admin');
+it('forbids update on a past-dated row even for platform-admin', function () {
+    $user = updateAuthAs('platform-admin');
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => '2020-01-01',
         'effective_to' => null,
@@ -129,8 +129,8 @@ it('forbids update on a past-dated row even for super-admin', function () {
         ->assertForbidden();
 });
 
-it('forbids update on a voided row even for super-admin', function () {
-    $user = updateAuthAs('super-admin');
+it('forbids update on a voided row even for platform-admin', function () {
+    $user = updateAuthAs('platform-admin');
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => CarbonImmutable::now()->addDays(7)->toDateString(),
         'effective_to' => null,
@@ -143,7 +143,7 @@ it('forbids update on a voided row even for super-admin', function () {
 });
 
 it('persists a rate change on a future-dated editable row and redirects to show', function () {
-    $user = updateAuthAs('super-admin');
+    $user = updateAuthAs('platform-admin');
     $effectiveFrom = CarbonImmutable::now()->addDays(7)->toDateString();
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => $effectiveFrom,
@@ -168,7 +168,7 @@ it('persists a rate change on a future-dated editable row and redirects to show'
 });
 
 it('rejects an attempt to change contribution_code', function () {
-    $user = updateAuthAs('super-admin');
+    $user = updateAuthAs('platform-admin');
     $effectiveFrom = CarbonImmutable::now()->addDays(7)->toDateString();
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => $effectiveFrom,
@@ -189,7 +189,7 @@ it('rejects an attempt to change contribution_code', function () {
 });
 
 it('rejects malformed rules JSON for the chosen algorithm', function () {
-    $user = updateAuthAs('super-admin');
+    $user = updateAuthAs('platform-admin');
     $effectiveFrom = CarbonImmutable::now()->addDays(7)->toDateString();
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => $effectiveFrom,
@@ -206,7 +206,7 @@ it('rejects malformed rules JSON for the chosen algorithm', function () {
 });
 
 it('allows a no-op resave at the same effective_from (chronology check excludes self)', function () {
-    $user = updateAuthAs('super-admin');
+    $user = updateAuthAs('platform-admin');
     $effectiveFrom = CarbonImmutable::now()->addDays(7)->toDateString();
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => $effectiveFrom,

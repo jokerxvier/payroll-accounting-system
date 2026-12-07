@@ -4,24 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin\Accounting;
 
+use App\Concerns\ExportsLedgerReports;
 use App\Exports\GeneralLedgerExport;
 use App\Exports\JournalReportExport;
 use App\Exports\TrialBalanceExport;
-use App\Http\Controllers\Admin\ReportsController;
 use App\Http\Controllers\Controller;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\JournalEntry;
 use App\Policies\Pas\JournalEntryPolicy;
 use App\Services\Accounting\Reports\LedgerReportService;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
-use Maatwebsite\Excel\Excel as ExcelWriter;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -42,8 +39,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 final class LedgerReportController extends Controller
 {
-    /** @var list<string> */
-    private const EXPORT_FORMATS = ['xlsx', 'csv', 'pdf'];
+    use ExportsLedgerReports;
 
     public function __construct(private readonly LedgerReportService $reports) {}
 
@@ -64,6 +60,7 @@ final class LedgerReportController extends Controller
             ],
             'rows' => $trialBalance->rowsToArray(),
             'totals' => $trialBalance->totalsToArray(),
+            'booksOpenedOn' => $this->booksOpenedOn(),
         ]);
     }
 
@@ -107,6 +104,8 @@ final class LedgerReportController extends Controller
             'ledger' => $account === null
                 ? null
                 : $this->reports->accountLedger($account, $from, $to)->toArray(),
+            'booksOpenedOn' => $this->booksOpenedOn(),
+            'backHref' => $this->resolveReturnTo($request),
         ]);
     }
 
@@ -194,17 +193,6 @@ final class LedgerReportController extends Controller
     }
 
     /**
-     * Reading a report is reading the ledger. Authorizing against the journal
-     * policy rather than a private role list is what keeps the two from
-     * drifting — a report that showed figures the journal page hides would be
-     * the same disclosure by another route.
-     */
-    private function authorizeLedgerRead(): void
-    {
-        Gate::authorize('viewAny', JournalEntry::class);
-    }
-
-    /**
      * Flattened for the wire. The entry's own stored totals are sent rather
      * than re-summed from the lines: if the two ever disagree, the Trial
      * Balance is the report that says so, and quietly papering over it here
@@ -267,17 +255,6 @@ final class LedgerReportController extends Controller
     }
 
     /**
-     * @param  array<string, mixed>  $data
-     */
-    private function renderPdf(string $view, array $data, string $filename): HttpResponse
-    {
-        return Pdf::loadView($view, [
-            ...$data,
-            'generatedAt' => CarbonImmutable::now(),
-        ])->setPaper('a4', 'landscape')->download($filename);
-    }
-
-    /**
      * @return array{0: CarbonImmutable, 1: CarbonImmutable}
      */
     private function resolveDateRange(Request $request): array
@@ -296,30 +273,5 @@ final class LedgerReportController extends Controller
         }
 
         return [$from, $to];
-    }
-
-    /**
-     * Mirrors {@see ReportsController}: `xlsx` by
-     * default, and an unrecognised value is refused rather than silently
-     * falling back to one.
-     */
-    private function resolveExportFormat(Request $request): string
-    {
-        $format = strtolower(trim((string) $request->query('format', 'xlsx')));
-
-        if (! in_array($format, self::EXPORT_FORMATS, true)) {
-            abort(422, sprintf(
-                "Unsupported export format '%s'. Use one of: %s.",
-                $format,
-                implode(', ', self::EXPORT_FORMATS),
-            ));
-        }
-
-        return $format;
-    }
-
-    private function writerTypeFor(string $format): string
-    {
-        return $format === 'csv' ? ExcelWriter::CSV : ExcelWriter::XLSX;
     }
 }

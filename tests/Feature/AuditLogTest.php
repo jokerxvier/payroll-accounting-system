@@ -174,7 +174,7 @@ it('blocks updates on audit log entries', function () {
     Auth::login(authedPayrollUser());
 
     $profile = EmployeeProfile::factory()->create();
-    $row = AuditLog::query()->where('auditable_id', $profile->id)->first();
+    $row = AuditLog::query()->where('auditable_type', EmployeeProfile::class)->where('auditable_id', $profile->id)->first();
     expect($row)->not->toBeNull();
 
     expect(fn () => $row->update(['action' => 'tampered']))
@@ -189,7 +189,7 @@ it('blocks deletes on audit log entries', function () {
     Auth::login(authedPayrollUser());
 
     $profile = EmployeeProfile::factory()->create();
-    $row = AuditLog::query()->where('auditable_id', $profile->id)->first();
+    $row = AuditLog::query()->where('auditable_type', EmployeeProfile::class)->where('auditable_id', $profile->id)->first();
     expect($row)->not->toBeNull();
 
     expect(fn () => $row->delete())

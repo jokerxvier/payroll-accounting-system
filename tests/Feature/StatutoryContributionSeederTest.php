@@ -42,6 +42,14 @@ it('seeds the SSS table with 61 bands spanning MSC PHP 5,000 to PHP 35,000', fun
         ->and($bands)->toHaveCount(61)
         ->and($bands[0]['lower'])->toBe(0)
         ->and($bands[0]['contribution_base'])->toBe(500_000)         // PHP 5,000
+        ->and($bands[0]['employee_share'])->toBe(25_000)
+        ->and($bands[0]['employer_share'])->toBe(50_000)
+        ->and($bands[0]['employer_aux_share'])->toBe(1_000)
+        ->and($bands[19]['employer_aux_share'])->toBe(1_000)
+        ->and($bands[20]['employer_aux_share'])->toBe(3_000)
+        ->and($bands[60]['employee_share'])->toBe(175_000)
+        ->and($bands[60]['employer_share'])->toBe(350_000)
+        ->and($bands[60]['employer_aux_share'])->toBe(3_000)
         ->and($bands[60]['upper'])->toBeNull()
         ->and($bands[60]['contribution_base'])->toBe(3_500_000)      // PHP 35,000
         ->and($sss->algorithm)->toBe(StatutoryContribution::ALGORITHM_SALARY_BAND);

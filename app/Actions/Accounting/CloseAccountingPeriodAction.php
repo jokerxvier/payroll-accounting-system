@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Actions\Accounting;
 
 use App\Models\Pas\AccountingPeriod;
+use App\Models\Pas\School;
+use App\Services\OrganisationCurrency;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -33,6 +35,14 @@ final class CloseAccountingPeriodAction
         }
 
         return DB::transaction(function () use ($period, $actorUserId): AccountingPeriod {
+            if (School::current()?->id !== $period->school_id) {
+                throw new DomainException('The accounting period belongs to another organisation.');
+            }
+            OrganisationCurrency::lock($period->school_id);
+            $period = AccountingPeriod::query()->where('school_id', $period->school_id)->lockForUpdate()->findOrFail($period->id);
+            if (! $period->isOpen()) {
+                throw new DomainException('The accounting period has changed. Reload before continuing.');
+            }
             $period->forceFill([
                 'status' => AccountingPeriod::STATUS_CLOSED,
                 'closed_at' => now(),

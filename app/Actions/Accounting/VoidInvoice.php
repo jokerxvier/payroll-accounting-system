@@ -5,8 +5,14 @@ declare(strict_types=1);
 namespace App\Actions\Accounting;
 
 use App\Exceptions\ClosedAccountingPeriodException;
+use App\Models\Pas\CreditNote;
+use App\Models\Pas\CreditNoteAllocation;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\JournalEntry;
+use App\Models\Pas\School;
+use App\Services\Accounting\CreditNoteHistory;
+use App\Services\Accounting\InvoiceBalanceService;
+use App\Services\OrganisationCurrency;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -72,9 +78,34 @@ final class VoidInvoice
         }
 
         return DB::transaction(function () use ($invoice, $actorUserId, $reason, $reversalDate): Invoice {
+            if (School::current()?->id !== $invoice->school_id) {
+                throw new DomainException('The invoice does not belong to the selected organisation.');
+            }
+            OrganisationCurrency::lock($invoice->school_id);
+            $invoice = Invoice::query()->where('school_id', $invoice->school_id)->lockForUpdate()->findOrFail($invoice->id);
+            $balances = app(InvoiceBalanceService::class);
+            if (! $invoice->isVoidable() || $balances->allocatedCentavosFor($invoice) !== 0
+                || $balances->creditedCentavosFor($invoice) !== 0
+                || CreditNote::query()->where('source_invoice_id', $invoice->id)->where('status', 'approved')->lockForUpdate()->first(['id']) !== null) {
+                throw new DomainException('Reverse active payments and credit notes before cancelling this invoice.');
+            }
             $entry = $invoice->journal_entry_id !== null
-                ? JournalEntry::query()->find($invoice->journal_entry_id)
+                ? JournalEntry::query()->lockForUpdate()->find($invoice->journal_entry_id)
                 : null;
+            $effectiveDate = $reversalDate ?? $entry->date ?? CarbonImmutable::today();
+            if ($entry !== null && $entry->hasBeenReversed()) {
+                $effectiveDate = $entry->reversalEntries()->posted()->orderBy('id')->lockForUpdate()->first()->date ?? $effectiveDate;
+            }
+            if ($invoice->is_opening_item) {
+                $openingDate = $invoice->opening_effective_date ?? $invoice->approved_at;
+                if ($openingDate === null || $effectiveDate->startOfDay()->lessThan($openingDate->startOfDay())) {
+                    throw new DomainException('The cancellation date cannot precede the verified opening balance date.');
+                }
+            }
+
+            if (CreditNote::query()->where('source_invoice_id', $invoice->id)->whereIn('status', ['approved', 'voided'])->lockForUpdate()->first(['id']) !== null || CreditNoteAllocation::query()->where('invoice_id', $invoice->id)->lockForUpdate()->first(['id']) !== null) {
+                app(CreditNoteHistory::class)->assertDateNotBeforeActivity($invoice, $reversalDate ?? $entry->date ?? $invoice->issue_date);
+            }
 
             // An entry that is already reversed needs no second reversal —
             // overshooting would leave the accounts wrong by the full amount
@@ -88,6 +119,7 @@ final class VoidInvoice
                         'Void of invoice %s',
                         $invoice->number ?? ('#'.$invoice->getKey()),
                     ),
+                    fromDocument: true,
                 );
             }
 
@@ -96,6 +128,7 @@ final class VoidInvoice
                 'voided_at' => now(),
                 'voided_by_user_id' => $actorUserId,
                 'void_reason' => $reason !== '' ? $reason : null,
+                'void_date' => $effectiveDate,
             ])->save();
 
             return $invoice->refresh();

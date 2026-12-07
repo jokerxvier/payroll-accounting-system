@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 namespace App\Models\Pas;
 
-use App\Actions\Payroll\PostPayrollRunAction;
+use App\Actions\Payroll\LockPayrollRunAction;
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Factories\PayrollRunFactory;
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A single "Generate payroll" execution against a pay period.
@@ -27,7 +30,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * aggregating every payslip on each reload. They are written by the queued
  * generator (Stage B) and only by it; never edited by users.
  *
+ * @property int $pay_period_revision
+ * @property string|null $calculation_error
  * @property int $id
+ * @property int $school_id
+ * @property string $currency
+ * @property array<string, mixed>|null $policy_snapshot
+ * @property string|null $calculation_revision
  * @property int $pay_period_id
  * @property string $status
  * @property int $total_employees
@@ -47,6 +56,7 @@ final class PayrollRun extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
     use HasFactory;
 
     public const STATUS_DRAFT = 'draft';
@@ -76,8 +86,15 @@ final class PayrollRun extends Model
 
     protected $table = 'pas_payroll_runs';
 
+    protected $attributes = ['pay_period_revision' => 1];
+
     protected $fillable = [
         'school_id',
+        'currency',
+        'policy_snapshot',
+        'calculation_revision',
+        'pay_period_revision',
+        'calculation_error',
         'pay_period_id',
         'status',
         'total_employees',
@@ -109,6 +126,8 @@ final class PayrollRun extends Model
     protected function casts(): array
     {
         return [
+            'pay_period_revision' => 'integer',
+            'policy_snapshot' => 'array',
             'pay_period_id' => 'integer',
             'total_employees' => 'integer',
             'total_employee_deductions_centavos' => 'integer',
@@ -204,6 +223,37 @@ final class PayrollRun extends Model
             && ! $this->isVoided();
     }
 
+    public function isCurrentCalculation(): bool
+    {
+        return $this->calculation_error === null
+            && $this->payPeriod !== null
+            && $this->pay_period_revision === $this->payPeriod->revision;
+    }
+
+    public function isDeletable(): bool
+    {
+        return $this->isMutable();
+    }
+
+    public function delete(): ?bool
+    {
+        if (! $this->exists) {
+            return null;
+        }
+
+        return DB::transaction(function (): ?bool {
+            $lock = app(LockPayrollRunAction::class);
+            $locked = $lock->execute($this);
+            $lock->assertUnchanged($this, $locked);
+            if (! $locked->isDeletable()) {
+                throw new DomainException('Protected payroll runs cannot be deleted.');
+            }
+            $this->setRawAttributes($locked->getAttributes(), true);
+
+            return parent::delete();
+        });
+    }
+
     /**
      * Whether the run is in a terminal/locked state — approved, posted, or
      * voided. Locked runs cannot be edited, re-run, or transitioned further
@@ -226,7 +276,7 @@ final class PayrollRun extends Model
      */
     public function isSubmittable(): bool
     {
-        return $this->status === self::STATUS_COMPUTED;
+        return $this->status === self::STATUS_COMPUTED && $this->isCurrentCalculation();
     }
 
     /**
@@ -234,19 +284,13 @@ final class PayrollRun extends Model
      */
     public function isApprovable(): bool
     {
-        return $this->status === self::STATUS_PENDING_APPROVAL;
+        return $this->status === self::STATUS_PENDING_APPROVAL && $this->isCurrentCalculation();
     }
 
-    /**
-     * Whether the run may be posted. Normally legal only from `approved`.
-     *
-     * DEMO: the approval step is bypassed, so a `computed` run can be posted
-     * directly. To restore the maker-checker flow, drop STATUS_COMPUTED here
-     * and from {@see PostPayrollRunAction}.
-     */
+    /** Only reviewed and approved current calculations can be posted. */
     public function isPostable(): bool
     {
-        return in_array($this->status, [self::STATUS_COMPUTED, self::STATUS_APPROVED], true);
+        return $this->status === self::STATUS_APPROVED && $this->isCurrentCalculation();
     }
 
     /**

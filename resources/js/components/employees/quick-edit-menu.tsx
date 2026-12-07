@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { CurrencyCode } from '@/contexts/currency-context';
 import {
     json as profileJson,
     store as profileStore,
@@ -485,7 +486,7 @@ function SalaryForm({
                         aria-hidden="true"
                         className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
                     >
-                        ₱
+                        <CurrencyCode />
                     </span>
                     <Input
                         id="qe-salary"
@@ -507,7 +508,7 @@ function SalaryForm({
                                 ),
                             )
                         }
-                        className="pl-7 text-right tabular-nums"
+                        className="pl-12 text-right tabular-nums"
                     />
                 </div>
                 <InputError message={form.errors.basic_salary_centavos} />

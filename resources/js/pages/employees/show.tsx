@@ -19,6 +19,7 @@ import { LoansCard } from '@/components/employees/loans-card';
 import { EmptyState } from '@/components/empty-state';
 import { InlineMoneyEdit } from '@/components/inline-money-edit';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -175,7 +176,7 @@ export default function EmployeesShow({
         <>
             <Head title={`${employee.full_name ?? 'Employee'} · Employee`} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="EMPLOYEE"
                     title={employee.full_name ?? '—'}
@@ -247,7 +248,7 @@ export default function EmployeesShow({
                         }
                     />
                 )}
-            </div>
+            </PageContainer>
 
             {hasProfile && (
                 <EmployeeEditSheet

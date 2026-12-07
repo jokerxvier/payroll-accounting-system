@@ -101,7 +101,7 @@ it('finalizes a run to `computed` with rolled-up totals after every job lands', 
         ))->handle(app(PayrollComputationService::class));
     }
 
-    GeneratePayrollRunAction::finalize($run->fresh());
+    GeneratePayrollRunAction::finalize($run->fresh(), $run->calculation_revision, $run->pay_period_revision);
 
     $run->refresh();
 

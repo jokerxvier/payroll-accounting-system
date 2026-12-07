@@ -3,7 +3,9 @@ import { format, formatDistanceToNowStrict, parseISO } from 'date-fns';
 import { ArrowLeft, CheckCircle2, Copy, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { RecordCurrency } from '@/components/record-currency';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -54,7 +56,7 @@ import type {
 interface Props {
     contribution: StatutoryContributionRow;
     history: StatutoryContributionRow[];
-    can: { update: boolean; void: boolean };
+    can: { create: boolean; update: boolean; void: boolean };
 }
 
 const ALGORITHM_LABELS: Record<StatutoryContributionAlgorithm, string> = {
@@ -172,11 +174,15 @@ function algorithmLabel(algorithm: string): string {
     return algorithm;
 }
 
-export default function ContributionTablesShow({
-    contribution,
-    history,
-    can,
-}: Props) {
+export default function ContributionTablesShow(props: Props) {
+    return (
+        <RecordCurrency currency={props.contribution.currency} display="code">
+            <ContributionTablesShowContent {...props} />
+        </RecordCurrency>
+    );
+}
+
+function ContributionTablesShowContent({ contribution, history, can }: Props) {
     const [voidOpen, setVoidOpen] = useState(false);
     const [voiding, setVoiding] = useState(false);
     const status = describeStatus(contribution);
@@ -215,7 +221,7 @@ export default function ContributionTablesShow({
         <>
             <Head title={`${contribution.contribution_code} — Contribution`} />
 
-            <div className="mx-auto max-w-5xl space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow={contribution.contribution_code}
                     title={contribution.label}
@@ -228,12 +234,14 @@ export default function ContributionTablesShow({
                                     Back
                                 </Link>
                             </Button>
-                            <Button asChild variant="outline">
-                                <Link href={cloneHref}>
-                                    <Copy className="mr-1 h-4 w-4" />
-                                    Add new version
-                                </Link>
-                            </Button>
+                            {can.create && (
+                                <Button asChild variant="outline">
+                                    <Link href={cloneHref}>
+                                        <Copy className="mr-1 h-4 w-4" />
+                                        Add new version
+                                    </Link>
+                                </Button>
+                            )}
                             {can.update && (
                                 <Button asChild variant="outline">
                                     <Link href={editHref}>
@@ -396,7 +404,7 @@ export default function ContributionTablesShow({
                         )}
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
 
             <AlertDialog open={voidOpen} onOpenChange={setVoidOpen}>
                 <AlertDialogContent>

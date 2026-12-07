@@ -4,7 +4,9 @@
      Currency is formatted in PHP — dompdf runs no JS. --}}
 @php
     /** Centavos → peso string with thousands separators. */
-    $peso = static fn (int $centavos): string => '₱'.number_format($centavos / 100, 2);
+    $currency = $currency ?? \App\Support\CurrencyFormatter::code();
+    $currencyDisplay = $currencyDisplay ?? \App\Support\CurrencyFormatter::display();
+    $peso = static fn (int $centavos): string => \App\Support\CurrencyFormatter::format($centavos, $currency, $currencyDisplay, trimWholeDecimals: true);
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -14,6 +16,7 @@
     @include('reports.partials.pdf-styles')
 </head>
 <body>
+<p>Currency: {{ \App\Support\CurrencyFormatter::code() }}</p>
 <div class="doc">
     <p class="eyebrow">Report</p>
     <h1>Payroll summary</h1>

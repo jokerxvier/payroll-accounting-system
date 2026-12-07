@@ -14,6 +14,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { CurrencyCode } from '@/contexts/currency-context';
 import {
     index as allowancesIndex,
     store as allowancesStore,
@@ -253,7 +254,7 @@ export function AllowanceForm({ mode }: AllowanceFormProps) {
                                 aria-hidden="true"
                                 className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
                             >
-                                ₱
+                                <CurrencyCode />
                             </span>
                             <Input
                                 id="de_minimis_cap_centavos"
@@ -282,7 +283,7 @@ export function AllowanceForm({ mode }: AllowanceFormProps) {
                                         ? 'e.g. 2000.00'
                                         : 'Enable de-minimis to set a cap'
                                 }
-                                className="pl-7 text-right tabular-nums"
+                                className="pl-12 text-right tabular-nums"
                             />
                         </div>
                         <p className="text-xs text-muted-foreground">
@@ -317,7 +318,7 @@ export function AllowanceForm({ mode }: AllowanceFormProps) {
                                 aria-hidden="true"
                                 className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
                             >
-                                ₱
+                                <CurrencyCode />
                             </span>
                             <Input
                                 id="default_amount_centavos"
@@ -340,7 +341,7 @@ export function AllowanceForm({ mode }: AllowanceFormProps) {
                                     );
                                 }}
                                 placeholder="Optional"
-                                className="pl-7 text-right tabular-nums"
+                                className="pl-12 text-right tabular-nums"
                             />
                         </div>
                         <InputError

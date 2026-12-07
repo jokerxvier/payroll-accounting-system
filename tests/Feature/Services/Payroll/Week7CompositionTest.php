@@ -73,7 +73,7 @@ use Database\Seeders\StatutoryContributionSeeder;
  *   3. SSS @ MSC 30_000 band:
  *        msc                = 3_000_000
  *        employee_share     = round(3_000_000 * 500 / 10_000) =  150_000
- *        employer_share     = round(3_000_000 * 900 / 10_000) =  270_000
+ *        employer_share     = round(3_000_000 * 1000 / 10_000) =  300_000
  *        employer_ec        = 3_000  (MSC > 14_500 -> PHP 30)
  *        contribution_base  = 3_000_000
  *
@@ -136,8 +136,8 @@ use Database\Seeders\StatutoryContributionSeeder;
  *
  *        totalEmployerContributions
  *          = sssER + sssER_EC + phER + pagER + customER
- *          = 270_000 + 3_000 + 75_000 + 20_000 + 0
- *          = 368_000
+ *          = 300_000 + 3_000 + 75_000 + 20_000 + 0
+ *          = 398_000
  *
  *  14. netPay = grossPay - totalEmployeeDeductions
  *             = 3_450_000 - 970_080
@@ -297,7 +297,7 @@ it('composes every Week-7 input into a single centavo-exact payslip', function (
         ->and($result->pagibigEmployee->centavos())->toBe(20_000);
 
     // Statutory employer shares
-    expect($result->sssEmployer->centavos())->toBe(270_000)
+    expect($result->sssEmployer->centavos())->toBe(300_000)
         ->and($result->sssEmployerEc->centavos())->toBe(3_000)
         ->and($result->philhealthEmployer->centavos())->toBe(75_000)
         ->and($result->pagibigEmployer->centavos())->toBe(20_000);
@@ -330,9 +330,9 @@ it('composes every Week-7 input into a single centavo-exact payslip', function (
     expect($result->totalEmployeeDeductions->centavos())->toBe(970_080);
 
     // sssER + ec + phER + pagER + customER
-    // = 270_000 + 3_000 + 75_000 + 20_000 + 0
-    // = 368_000
-    expect($result->totalEmployerContributions->centavos())->toBe(368_000);
+    // = 300_000 + 3_000 + 75_000 + 20_000 + 0
+    // = 398_000
+    expect($result->totalEmployerContributions->centavos())->toBe(398_000);
 
     // Net pay = gross - totalEE = 3_450_000 - 970_080 = 2_479_920
     expect($result->netPay->centavos())->toBe(2_479_920);

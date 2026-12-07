@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Auth;
 
 use App\Models\Lms\User as LmsUser;
+use App\Models\Pas\School;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Spatie\Multitenancy\Models\Tenant;
 
@@ -34,42 +36,32 @@ final class UpsertPasUserFromLms
     {
         $now = Carbon::now();
 
-        // Pin the pas_users row to the tenant whose LMS just verified the
-        // password. This is the source of truth for non-super-admin tenant
-        // resolution: ApplyTenantOverride uses pas_users.school_id to lock
-        // ordinary users to their school regardless of the request's
-        // subdomain / path / header. Falls back to the existing value if
-        // somehow no tenant is current (defensive — shouldn't happen because
-        // SchoolTenantFinder always resolves something).
         $currentTenant = Tenant::current();
-        $tenantSchoolId = $currentTenant?->getKey();
-
-        // Primary lookup — composite (school_id, lms_user_id) is the
-        // authoritative identifier for an LMS user's payroll mirror
-        // post-D.3. Two distinct LMS deployments can both have a user at
-        // internal id=5; the composite key keeps their pas_users rows
-        // distinct.
-        $existing = null;
-        if ($tenantSchoolId !== null) {
-            $existing = DB::table('pas_users')
-                ->where('school_id', $tenantSchoolId)
-                ->where('lms_user_id', $lmsUser->id)
-                ->first();
+        if (! $currentTenant instanceof School || ! $currentTenant->is_active) {
+            throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
+        $tenantSchoolId = $currentTenant->id;
+        $existing = DB::table('pas_users')
+            ->where('school_id', $tenantSchoolId)
+            ->where('lms_user_id', $lmsUser->id)
+            ->first();
 
-        // Legacy fallback — pre-D.3 rows may have lms_user_id set but
-        // school_id NULL, or vice versa. Match by email which is still
-        // globally unique. Used during the transition window for rows
-        // seeded before the tenant-aware upsert wired up.
-        if ($existing === null) {
-            $existing = DB::table('pas_users')
-                ->where('email', $lmsUser->email)
-                ->first();
+        $emailOwner = DB::table('pas_users')->where('email', $lmsUser->email)->first();
+        if ($existing === null && $emailOwner !== null) {
+            // Only the original default school's legacy, LMS-linked identity
+            // may be bound for the first time. Email alone never transfers roles.
+            if ($currentTenant->slug !== 'default' || $emailOwner->school_id !== null
+                || $emailOwner->lms_user_id === null || (int) $emailOwner->lms_user_id !== (int) $lmsUser->id) {
+                throw ValidationException::withMessages(['email' => __('auth.failed')]);
+            }
+            $existing = $emailOwner;
+        } elseif ($existing !== null && $emailOwner !== null && (int) $existing->id !== (int) $emailOwner->id) {
+            throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
 
         $payload = [
             'lms_user_id' => $lmsUser->id,
-            'school_id' => $tenantSchoolId ?? $existing->school_id ?? null,
+            'school_id' => $tenantSchoolId,
             'name' => (string) ($lmsUser->getAttribute('full_name') ?? $lmsUser->getAttribute('name') ?? ''),
             'email' => (string) $lmsUser->email,
             'password' => (string) $lmsUser->password,

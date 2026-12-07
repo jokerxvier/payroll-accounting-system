@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Services\Accounting\InvoiceTotalsCalculator;
 use App\ValueObjects\Money;
 use Database\Factories\Pas\InvoiceLineFactory;
@@ -22,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * the printed page, and a stored figure cannot drift when a tax rate is
  * edited later — an issued document shows the tax that was actually charged.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property int $invoice_id
@@ -38,6 +40,7 @@ final class InvoiceLine extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<InvoiceLineFactory> */
     use HasFactory;
@@ -47,6 +50,7 @@ final class InvoiceLine extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'invoice_id',
         'line_number',
         'description',
@@ -89,12 +93,12 @@ final class InvoiceLine extends Model
 
     public function net(): Money
     {
-        return Money::fromCentavos($this->line_net_centavos);
+        return Money::fromCentavos($this->line_net_centavos, $this->currency);
     }
 
     public function tax(): Money
     {
-        return Money::fromCentavos($this->line_tax_centavos);
+        return Money::fromCentavos($this->line_tax_centavos, $this->currency);
     }
 
     /** What this line adds to the invoice total. */

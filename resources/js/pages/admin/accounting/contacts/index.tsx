@@ -1,9 +1,18 @@
-import { Head, router } from '@inertiajs/react';
-import { Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import {
+    Download,
+    GraduationCap,
+    Pencil,
+    Plus,
+    Trash2,
+    Upload,
+    Users,
+} from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ContactEditSheet } from '@/components/admin/contact-edit-sheet';
 import { EmptyState } from '@/components/empty-state';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -38,7 +47,9 @@ import { useTableFilters } from '@/hooks/use-table-filters';
 import {
     destroy as contactsDestroy,
     index as contactsIndex,
+    show as contactsShow,
 } from '@/routes/admin/contacts';
+import { index as contactStatements } from '@/routes/admin/reports/contact-statements';
 import type { ContactIndexProps, ContactRow } from '@/types';
 
 const ALL = 'all';
@@ -65,6 +76,24 @@ export default function ContactsIndex({
         { search: filters.search ?? '', role: filters.role ?? '' },
         contactsIndex().url,
     );
+
+    // The same filters the list is showing, so Export hands back what is on
+    // screen rather than the whole register.
+    const exportUrl = (() => {
+        const params = new URLSearchParams();
+
+        if (current.search) {
+            params.set('search', current.search);
+        }
+
+        if (current.role) {
+            params.set('role', current.role);
+        }
+
+        const query = params.toString();
+
+        return `/admin/contacts/export${query ? `?${query}` : ''}`;
+    })();
 
     const openCreate = (): void => {
         setEditing(undefined);
@@ -124,17 +153,53 @@ export default function ContactsIndex({
         <>
             <Head title="Contacts" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Contacts"
                     description="Who an invoice or bill is addressed to. A contact can be a customer, a supplier, or both."
                     actions={
                         can.create ? (
-                            <Button type="button" onClick={openCreate}>
-                                <Plus className="mr-1 h-4 w-4" />
-                                New contact
-                            </Button>
+                            <div className="flex items-center gap-2">
+                                {/*
+                                  Students and their payers live in the school
+                                  records, not here. The import walks the
+                                  student roster and makes each payer a
+                                  contact, one per family. Typing payers in by
+                                  hand is how a family ends up as two contacts
+                                  with half a receivable each, so the import is
+                                  offered beside the manual button rather than
+                                  buried.
+                                */}
+                                {/*
+                                  Export carries the list's own filters, so
+                                  what comes down is what is on screen. It is
+                                  an <a>, not a Link: the response is a file,
+                                  and an Inertia visit cannot receive one.
+                                */}
+                                <Button asChild variant="outline">
+                                    <a href={exportUrl}>
+                                        <Download className="mr-1 h-4 w-4" />
+                                        Export
+                                    </a>
+                                </Button>
+                                <Button asChild variant="outline">
+                                    <Link href="/admin/contacts/import">
+                                        <Upload className="mr-1 h-4 w-4" />
+                                        Import
+                                    </Link>
+                                </Button>
+                                <Button asChild variant="outline">
+                                    <Link href="/admin/contacts/import-students">
+                                        <GraduationCap className="mr-1 h-4 w-4" />
+                                        Import students
+                                    </Link>
+                                </Button>
+                                <Button type="button" onClick={openCreate}>
+                                    <Plus className="mr-1 h-4 w-4" />
+                                    New contact
+                                </Button>
+                            </div>
                         ) : undefined
                     }
                 />
@@ -243,7 +308,81 @@ export default function ContactsIndex({
                                                     {row.code}
                                                 </TableCell>
                                                 <TableCell className="font-medium">
-                                                    {row.name}
+                                                    <Link
+                                                        className="text-primary hover:underline"
+                                                        href={
+                                                            contactsShow(
+                                                                row.id,
+                                                                {
+                                                                    query: {
+                                                                        return_to:
+                                                                            contactsIndex(
+                                                                                {
+                                                                                    query: {
+                                                                                        ...(current.search
+                                                                                            ? {
+                                                                                                  search: current.search,
+                                                                                              }
+                                                                                            : {}),
+                                                                                        ...(current.role
+                                                                                            ? {
+                                                                                                  role: current.role,
+                                                                                              }
+                                                                                            : {}),
+                                                                                        page: contacts.current_page,
+                                                                                    },
+                                                                                },
+                                                                            )
+                                                                                .url,
+                                                                    },
+                                                                },
+                                                            ).url
+                                                        }
+                                                    >
+                                                        {row.name}
+                                                    </Link>
+                                                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs font-normal">
+                                                        {row.is_customer && (
+                                                            <Link
+                                                                className="text-primary hover:underline"
+                                                                href={
+                                                                    contactStatements(
+                                                                        {
+                                                                            query: {
+                                                                                contact_id:
+                                                                                    row.id,
+                                                                                type: 'customer',
+                                                                            },
+                                                                        },
+                                                                    ).url
+                                                                }
+                                                                aria-label={`Customer statement for ${row.name}`}
+                                                            >
+                                                                Customer
+                                                                statement
+                                                            </Link>
+                                                        )}
+                                                        {row.is_supplier && (
+                                                            <Link
+                                                                className="text-primary hover:underline"
+                                                                href={
+                                                                    contactStatements(
+                                                                        {
+                                                                            query: {
+                                                                                contact_id:
+                                                                                    row.id,
+                                                                                type: 'supplier',
+                                                                            },
+                                                                        },
+                                                                    ).url
+                                                                }
+                                                                aria-label={`Supplier statement for ${row.name}`}
+                                                            >
+                                                                Supplier
+                                                                statement
+                                                            </Link>
+                                                        )}
+                                                    </div>
                                                 </TableCell>
                                                 <TableCell>
                                                     <RoleBadges row={row} />
@@ -337,7 +476,7 @@ export default function ContactsIndex({
                         </Button>
                     </div>
                 ) : null}
-            </div>
+            </PageContainer>
 
             <ContactEditSheet
                 open={sheetOpen}

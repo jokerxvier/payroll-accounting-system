@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Models\User;
 use App\ValueObjects\Money;
 use Carbon\CarbonImmutable;
@@ -36,6 +37,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * is legal from where; the policy and the actions both read them rather than
  * re-deriving from `status`.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property string $entry_number
@@ -58,6 +60,7 @@ final class JournalEntry extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<JournalEntryFactory> */
     use HasFactory;
@@ -78,11 +81,27 @@ final class JournalEntry extends Model
         self::STATUS_VOIDED,
     ];
 
+    /**
+     * `source_type` marker for the cutover snapshot written by
+     * `PostOpeningBalances`.
+     *
+     * Every other value in this column is a model FQCN with a matching
+     * `source_id` — an Invoice, a Payment, a PayrollRun. An opening balance
+     * has no such source: it describes what the books already said before
+     * this system existed, so there is no row here to point at and
+     * `source_id` stays null. A sentinel rather than a new boolean column
+     * because the question it answers ("where did this entry come from?") is
+     * the one `source_type` already exists to answer, and nothing morphs the
+     * column into a class.
+     */
+    public const SOURCE_OPENING_BALANCE = 'opening-balance';
+
     protected $table = 'pas_journal_entries';
 
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'entry_number',
         'accounting_period_id',
         'date',
@@ -205,12 +224,12 @@ final class JournalEntry extends Model
 
     public function totalDebit(): Money
     {
-        return Money::fromCentavos($this->total_debit_centavos);
+        return Money::fromCentavos($this->total_debit_centavos, $this->currency);
     }
 
     public function totalCredit(): Money
     {
-        return Money::fromCentavos($this->total_credit_centavos);
+        return Money::fromCentavos($this->total_credit_centavos, $this->currency);
     }
 
     /**
@@ -239,6 +258,67 @@ final class JournalEntry extends Model
     public function scopeForPeriod(Builder $query, int $accountingPeriodId): Builder
     {
         return $query->where('accounting_period_id', $accountingPeriodId);
+    }
+
+    /**
+     * Free-text lookup across the entry header.
+     *
+     * Three columns, and between them they hold everything somebody types:
+     * `entry_number` (JE-2026-00045), `reference` (OR-9423, INV-2026-00011,
+     * OPENING), and `narration` — which every posting service writes with the
+     * counterparty's name in it, so "Zachary Roy" finds his invoices and his
+     * receipts without this having to join anything.
+     *
+     * **The lines are deliberately not searched.** "Every entry touching 5210"
+     * is a fair question with a better answer already built: the General
+     * Ledger report gives it running balances and contra accounts, which a
+     * filtered list cannot.
+     *
+     * The wrapping closure is load-bearing rather than stylistic. Without it
+     * the `orWhere` chain escapes whatever status and date predicates the
+     * caller has already applied, and a search inside August would quietly
+     * return entries from every other month.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeMatching(Builder $query, string $term): Builder
+    {
+        $term = trim($term);
+
+        if ($term === '') {
+            return $query;
+        }
+
+        $like = '%'.$term.'%';
+
+        return $query->where(function (Builder $inner) use ($like): void {
+            $inner->where('entry_number', 'like', $like)
+                ->orWhere('reference', 'like', $like)
+                ->orWhere('narration', 'like', $like);
+        });
+    }
+
+    /**
+     * The cutover snapshot, posted or otherwise.
+     *
+     * Scoped rather than left to callers because "is there already an
+     * opening balance for this school?" is asked from three places — the
+     * import preview, the posting action's one-snapshot guard, and the
+     * report note — and three hand-written `where` clauses on a sentinel
+     * string is how one of them ends up spelling it differently.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeOpeningBalance(Builder $query): Builder
+    {
+        return $query->where('source_type', self::SOURCE_OPENING_BALANCE);
+    }
+
+    public function isOpeningBalance(): bool
+    {
+        return $this->source_type === self::SOURCE_OPENING_BALANCE;
     }
 
     /** @return HasMany<JournalEntryLine, $this> */

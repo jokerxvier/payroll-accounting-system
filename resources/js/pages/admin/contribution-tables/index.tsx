@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { RecordCurrency } from '@/components/record-currency';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -114,7 +116,15 @@ function truncate(text: string | null, max = 80): string {
     return `${text.slice(0, max - 1)}…`;
 }
 
-export default function ContributionTablesIndex({
+export default function ContributionTablesIndex(props: Props) {
+    return (
+        <RecordCurrency currency="PHP" display="code">
+            <ContributionTablesIndexContent {...props} />
+        </RecordCurrency>
+    );
+}
+
+function ContributionTablesIndexContent({
     grouped,
     recommendedCodes,
     can,
@@ -173,7 +183,7 @@ export default function ContributionTablesIndex({
         <>
             <Head title="Contribution Tables" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ADMIN"
                     title="Contribution tables"
@@ -425,7 +435,7 @@ export default function ContributionTablesIndex({
                         description="The system has no statutory contribution codes available yet."
                     />
                 )}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={voidTargetId !== null}

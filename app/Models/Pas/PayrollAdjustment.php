@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\ValueObjects\PayPeriodInput;
 use Carbon\CarbonImmutable;
 use Database\Factories\Pas\PayrollAdjustmentFactory;
@@ -29,6 +30,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * resolves an adjustment to a period via
  * `period.start() <= applies_on <= period.end()` (both ends inclusive).
  *
+ * @property string $currency
  * @property int $id
  * @property int $employee_profile_id
  * @property string $kind
@@ -43,6 +45,7 @@ final class PayrollAdjustment extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<PayrollAdjustmentFactory> */
     use HasFactory;
@@ -67,6 +70,7 @@ final class PayrollAdjustment extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'employee_profile_id',
         'kind',
         'is_taxable',

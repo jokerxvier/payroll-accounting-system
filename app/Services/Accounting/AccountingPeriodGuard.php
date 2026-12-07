@@ -7,6 +7,7 @@ namespace App\Services\Accounting;
 use App\Exceptions\ClosedAccountingPeriodException;
 use App\Models\Pas\AccountingPeriod;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The single gate every posting passes through.
@@ -30,7 +31,7 @@ final class AccountingPeriodGuard
      */
     public function resolveOpenPeriodFor(CarbonImmutable $date): AccountingPeriod
     {
-        $period = AccountingPeriod::query()->covering($date)->first();
+        $period = AccountingPeriod::query()->covering($date)->when(DB::transactionLevel() > 0, fn ($query) => $query->lockForUpdate())->first();
 
         if ($period === null) {
             throw ClosedAccountingPeriodException::forUncoveredDate($date);

@@ -1,3 +1,4 @@
+import type { CurrencyCode } from '@/types/currency';
 /**
  * Tenant registry row served from `pas_schools`. The shape mirrors the
  * `App\Models\Pas\School` model fillable plus its key + timestamps.
@@ -8,6 +9,7 @@
  * is super-admin gated by `SchoolPolicy`.
  */
 export interface School {
+    base_currency?: CurrencyCode;
     id: number;
     name: string;
     slug: string;
@@ -33,6 +35,7 @@ export interface School {
  * controller drops the key from the update payload when empty.
  */
 export interface SchoolFormData {
+    base_currency: CurrencyCode;
     name: string;
     slug: string;
     domain: string;

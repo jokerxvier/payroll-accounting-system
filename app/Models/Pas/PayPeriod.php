@@ -23,12 +23,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * from this Phase 3 table. Use {@see self::toPayPeriodInput()} to bridge.
  *
  * @property int $id
+ * @property int $school_id
  * @property string $code
  * @property string $frequency
  * @property CarbonImmutable $start_date
  * @property CarbonImmutable $end_date
  * @property CarbonImmutable|null $cutoff_date
  * @property string $status
+ * @property int $revision
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
@@ -63,6 +65,8 @@ final class PayPeriod extends Model
 
     protected $table = 'pas_pay_periods';
 
+    protected $attributes = ['revision' => 1];
+
     protected $fillable = [
         'school_id',
         'code',
@@ -71,6 +75,7 @@ final class PayPeriod extends Model
         'end_date',
         'cutoff_date',
         'status',
+        'revision',
     ];
 
     /**
@@ -86,6 +91,7 @@ final class PayPeriod extends Model
     protected function casts(): array
     {
         return [
+            'revision' => 'integer',
             'start_date' => 'immutable_date',
             'end_date' => 'immutable_date',
             'cutoff_date' => 'immutable_date',

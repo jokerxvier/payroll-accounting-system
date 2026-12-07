@@ -3,7 +3,9 @@
      year-to-date summary. Matches the Inertia page and
      EmployeeHistoryReportExport so the three formats agree. --}}
 @php
-    $peso = static fn (int $centavos): string => '₱'.number_format($centavos / 100, 2);
+    $currency = $currency ?? \App\Support\CurrencyFormatter::code();
+    $currencyDisplay = $currencyDisplay ?? \App\Support\CurrencyFormatter::display();
+    $peso = static fn (int $centavos): string => \App\Support\CurrencyFormatter::format($centavos, $currency, $currencyDisplay, trimWholeDecimals: true);
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -13,6 +15,7 @@
     @include('reports.partials.pdf-styles')
 </head>
 <body>
+<p>Currency: {{ \App\Support\CurrencyFormatter::code() }}</p>
 <div class="doc">
     <p class="eyebrow">Report</p>
     <h1>Employee history</h1>

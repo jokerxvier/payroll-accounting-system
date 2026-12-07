@@ -205,6 +205,8 @@ it('audits allowance and deduction-type catalog writes', function () {
         ])->assertRedirect();
     });
 
+    expect($allowance->where('auditable_type', School::class))->toHaveCount(1);
+    $allowance = $allowance->where('auditable_type', Allowance::class);
     expect($allowance)->toHaveCount(1)
         ->and($allowance->first()->auditable_type)->toBe(Allowance::class);
 });
@@ -242,7 +244,7 @@ it('audits each payroll-run lifecycle transition against its actor', function ()
 
     $submitted = auditRowsFrom(function () use ($maker, $run): void {
         $this->actingAs($maker)
-            ->post("/admin/payroll-runs/{$run->getKey()}/submit")
+            ->post("/admin/payroll-runs/{$run->getKey()}/submit", ['calculation_revision' => $run->calculation_revision])
             ->assertRedirect();
     });
     expect($submitted)->toHaveCount(1)
@@ -251,7 +253,7 @@ it('audits each payroll-run lifecycle transition against its actor', function ()
 
     $approved = auditRowsFrom(function () use ($approver, $run): void {
         $this->actingAs($approver)
-            ->post("/admin/payroll-runs/{$run->getKey()}/approve")
+            ->post("/admin/payroll-runs/{$run->getKey()}/approve", ['calculation_revision' => $run->calculation_revision])
             ->assertRedirect();
     });
     expect($approved)->toHaveCount(1)
@@ -259,7 +261,7 @@ it('audits each payroll-run lifecycle transition against its actor', function ()
 
     $posted = auditRowsFrom(function () use ($approver, $run): void {
         $this->actingAs($approver)
-            ->post("/admin/payroll-runs/{$run->getKey()}/post")
+            ->post("/admin/payroll-runs/{$run->getKey()}/post", ['calculation_revision' => $run->calculation_revision])
             ->assertRedirect();
     });
     expect($posted)->toHaveCount(1)
@@ -282,14 +284,15 @@ it('audits every payslip removed when a payroll run is deleted', function () {
 
     $rows = auditRowsFrom(function () use ($actor, $run): void {
         $this->actingAs($actor)
-            ->delete("/admin/payroll-runs/{$run->getKey()}")
+            ->delete("/admin/payroll-runs/{$run->getKey()}", ['calculation_revision' => $run->calculation_revision])
             ->assertRedirect();
     });
 
     $payslipRows = $rows->where('auditable_type', Payslip::class);
     $runRows = $rows->where('auditable_type', PayrollRun::class);
 
-    expect($runRows)->toHaveCount(1)
+    expect($runRows->where('action', 'deleted'))->toHaveCount(1)
+        ->and($runRows->where('action', 'deletion_requested'))->toHaveCount(1)
         ->and($payslipRows)->toHaveCount(3);
 });
 

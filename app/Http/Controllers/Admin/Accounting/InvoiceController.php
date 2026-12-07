@@ -5,20 +5,37 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin\Accounting;
 
 use App\Actions\Accounting\ApproveInvoice;
+use App\Actions\Accounting\CreateInvoiceDraft;
+use App\Actions\Accounting\SendInvoiceEmail;
+use App\Actions\Accounting\StartInvoiceSchedule;
+use App\Actions\Accounting\VoidAndReissueInvoice;
 use App\Actions\Accounting\VoidInvoice;
+use App\Actions\Payments\MintInvoicePayToken;
 use App\Exceptions\ClosedAccountingPeriodException;
-use App\Exceptions\DocumentNumberUnavailableException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Accounting\AccountingDocumentCreateRequest;
 use App\Http\Requests\Admin\Accounting\InvoiceRequest;
+use App\Http\Requests\Admin\Accounting\ReissueInvoiceRequest;
+use App\Http\Requests\Admin\Accounting\SendInvoiceRequest;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
-use App\Models\Pas\DocumentNumberSeries;
+use App\Models\Pas\ContactStudent;
+use App\Models\Pas\CreditNote;
 use App\Models\Pas\Invoice;
+use App\Models\Pas\InvoiceAttachment;
 use App\Models\Pas\InvoiceLine;
 use App\Models\Pas\PaymentAllocation;
+use App\Models\Pas\RecurringInvoice;
+use App\Models\Pas\School;
 use App\Models\Pas\TaxRate;
-use App\Services\Accounting\DocumentNumberAllocator;
-use App\Services\Accounting\InvoiceTotalsCalculator;
+use App\Services\Accounting\CreditNoteView;
+use App\Services\Accounting\InvoiceAttachments;
+use App\Services\Accounting\InvoiceHeaderAttributes;
+use App\Services\Accounting\InvoiceLineWriter;
+use App\Services\Accounting\InvoicePdf;
+use App\Services\Accounting\InvoiceReissueRules;
+use App\Services\OrganisationCurrency;
+use App\Support\DayBoundary;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -26,9 +43,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use RuntimeException;
+use Spatie\Multitenancy\Models\Tenant;
+use Throwable;
 
 /**
  * Admin surface for invoices and bills — Phase 5 Slice 5.
@@ -59,6 +79,23 @@ final class InvoiceController extends Controller
         $type = (string) $request->query('type', Invoice::TYPE_SALES);
         $type = in_array($type, Invoice::TYPES, true) ? $type : Invoice::TYPE_SALES;
         $status = (string) $request->query('status', '');
+        $search = trim((string) $request->query('search', ''));
+
+        // The invoice dashboard's Top Outstanding table links here with a
+        // contact, so a payer's name opens their documents rather than the
+        // whole list. Read as an int and dropped when it is not one — the
+        // tenant scope does the rest, so a foreign contact simply matches
+        // nothing.
+        $contactId = (int) $request->query('contact_id', 0);
+
+        // Bounds are inclusive at both ends, and go through DayBoundary
+        // rather than a bare 'Y-m-d': a `date` column compared to a plain
+        // date string drops the last day of the range under SQLite.
+        $from = DayBoundary::parse($request->query('from'));
+        $to = DayBoundary::parse($request->query('to'));
+
+        $after = $from !== null ? DayBoundary::start($from) : null;
+        $before = $to !== null ? DayBoundary::end($to) : null;
 
         $invoices = Invoice::query()
             ->with(['contact:id,name'])
@@ -67,6 +104,10 @@ final class InvoiceController extends Controller
                 in_array($status, Invoice::STATUSES, true),
                 fn ($query) => $query->where('status', $status),
             )
+            ->when($contactId > 0, fn ($query) => $query->where('contact_id', $contactId))
+            ->matching($search)
+            ->when($after !== null, fn ($query) => $query->where('issue_date', '>=', $after))
+            ->when($before !== null, fn ($query) => $query->where('issue_date', '<=', $before))
             ->orderByDesc('issue_date')
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE)
@@ -77,7 +118,11 @@ final class InvoiceController extends Controller
             'invoices' => $invoices,
             'filters' => [
                 'type' => $type,
+                'search' => $search !== '' ? $search : null,
+                'contact_id' => $contactId > 0 ? $contactId : null,
                 'status' => $status !== '' ? $status : null,
+                'from' => $from?->toDateString(),
+                'to' => $to?->toDateString(),
             ],
             'can' => [
                 'create' => Gate::allows('create', Invoice::class),
@@ -85,7 +130,7 @@ final class InvoiceController extends Controller
         ]);
     }
 
-    public function create(Request $request): Response
+    public function create(AccountingDocumentCreateRequest $request): Response
     {
         Gate::authorize('create', Invoice::class);
 
@@ -94,28 +139,86 @@ final class InvoiceController extends Controller
 
         return Inertia::render('admin/accounting/invoices/create', [
             'type' => $type,
+            'initialContactId' => $request->filled('contact_id') ? $request->integer('contact_id') : null,
             ...$this->formOptions($type),
         ]);
     }
 
-    public function store(InvoiceRequest $request, InvoiceTotalsCalculator $calculator): RedirectResponse
+    public function createRecurring(AccountingDocumentCreateRequest $request): Response
     {
+        Gate::authorize('create', Invoice::class);
+        Gate::authorize('create', RecurringInvoice::class);
+
+        return Inertia::render('admin/accounting/recurring-invoices/create', [
+            'type' => Invoice::TYPE_SALES,
+            'initialContactId' => $request->filled('contact_id') ? $request->integer('contact_id') : null,
+            ...$this->formOptions(Invoice::TYPE_SALES),
+        ]);
+    }
+
+    public function store(
+        InvoiceRequest $request,
+        CreateInvoiceDraft $draft,
+        StartInvoiceSchedule $schedules,
+        InvoiceAttachments $attachments,
+    ): RedirectResponse {
         Gate::authorize('create', Invoice::class);
 
         /** @var array<string, mixed> $data */
         $data = $request->validated();
 
-        $invoice = DB::transaction(function () use ($data, $calculator): Invoice {
-            $invoice = Invoice::create($this->headerAttributes($data));
+        /** @var ?array<string, mixed> $recurrence */
+        $recurrence = ($data['repeat'] ?? false) === true && isset($data['recurrence'])
+            ? (array) $data['recurrence']
+            : null;
 
-            $this->replaceLines($invoice, (array) $data['lines'], $calculator);
+        if ($recurrence !== null) {
+            // The page not offering a control is not the same as the server
+            // refusing it. Both abilities gate on AccountingRoles::MANAGE, so
+            // this never fires for someone who reached the form legitimately.
+            Gate::authorize('create', RecurringInvoice::class);
+        }
 
-            return $invoice;
-        });
+        // One transaction: the draft and the instruction to repeat it are one
+        // decision, and half of it is worse than neither — a schedule with no
+        // claimed first period would bill the month again tonight, and an
+        // invoice saved without the schedule the operator asked for is a
+        // promise quietly not kept.
+        try {
+            [$invoice, $schedule] = DB::transaction(
+                function () use ($draft, $schedules, $data, $recurrence, $attachments, $request): array {
+                    $invoice = $draft->execute($data, (array) $data['lines']);
+                    $attachments->store($invoice, $request->file('attachments', []), (int) auth()->id());
+
+                    return [
+                        $invoice,
+                        $recurrence === null ? null : $schedules->execute($invoice, $recurrence),
+                    ];
+                },
+            );
+        } catch (DomainException $e) {
+            // Refusing to repeat a bill, say. Actionable guidance rather than
+            // a 500, and the draft rolls back with it: the operator asked for
+            // a document AND a standing instruction, and got neither.
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        $message = sprintf(
+            'Draft %s saved. Approve it to post it to the ledger.',
+            $invoice->number,
+        );
+
+        if ($schedule !== null) {
+            $message .= sprintf(
+                ' It repeats %s — next invoice %s.',
+                $schedule->frequency,
+                $schedule->next_run_on->format('j F Y'),
+            );
+        }
 
         return redirect()
             ->route('admin.invoices.show', $invoice)
-            ->with('success', 'Draft saved. Approve it to issue a number and post it to the ledger.');
+            ->with('success', $message);
     }
 
     public function show(Invoice $invoice): Response
@@ -127,6 +230,9 @@ final class InvoiceController extends Controller
             'lines.account:id,code,name',
             'lines.taxRate:id,code,name,rate_bps,type',
             'journalEntry:id,entry_number,status',
+            'replacesInvoice:id,number,status',
+            'replacementInvoice:id,number,status,replaces_invoice_id',
+            'attachments',
             // Slice 7 — what has actually been applied to this document.
             // Only posted payments are shown: a draft settles nothing, and
             // listing one here would imply money that has not arrived.
@@ -146,32 +252,45 @@ final class InvoiceController extends Controller
         $invoice->load('lines');
 
         return Inertia::render('admin/accounting/invoices/edit', [
-            'invoice' => [
-                'id' => $invoice->id,
-                'type' => $invoice->type,
-                'contact_id' => $invoice->contact_id,
-                'reference' => $invoice->reference,
-                'issue_date' => $invoice->issue_date->toDateString(),
-                'due_date' => $invoice->due_date?->toDateString(),
-                'is_vat_inclusive' => $invoice->is_vat_inclusive,
-                'notes' => $invoice->notes,
-                'terms' => $invoice->terms,
-                'lines' => $invoice->lines->map(fn (InvoiceLine $line): array => [
-                    'description' => $line->description,
-                    'quantity' => (string) $line->quantity,
-                    'unit_price_centavos' => $line->unit_price_centavos,
-                    'account_id' => $line->account_id,
-                    'tax_rate_id' => $line->tax_rate_id,
-                ])->values(),
-            ],
+            'invoice' => $this->editable($invoice),
             ...$this->formOptions($invoice->type),
         ]);
+    }
+
+    public function reissue(Invoice $invoice, InvoiceReissueRules $rules): Response
+    {
+        Gate::authorize('reissue', $invoice);
+        Gate::authorize('create', Invoice::class);
+        Gate::authorize('void', $invoice);
+        abort_if(($reason = $rules->refusal($invoice)) !== null, 403, $reason ?? 'This invoice cannot be replaced.');
+
+        $invoice->load(['lines', 'journalEntry']);
+
+        return Inertia::render('admin/accounting/invoices/reissue', [
+            'invoice' => $this->editable($invoice),
+            'defaultReversalDate' => max(CarbonImmutable::today('Asia/Manila')->toDateString(), $invoice->issue_date->toDateString(), $invoice->journalEntry?->date->toDateString() ?? $invoice->issue_date->toDateString()),
+            ...$this->formOptions(Invoice::TYPE_SALES),
+        ]);
+    }
+
+    public function storeReissue(ReissueInvoiceRequest $request, Invoice $invoice, VoidAndReissueInvoice $action): RedirectResponse
+    {
+        try {
+            $replacement = $action->execute($invoice, $request->validated(), (int) auth()->id());
+        } catch (ClosedAccountingPeriodException|DomainException|RuntimeException $e) {
+            throw ValidationException::withMessages(['reissue' => $e->getMessage()]);
+        }
+
+        return redirect()->route('admin.invoices.show', $replacement)
+            ->with('success', "{$invoice->number} voided. Replacement {$replacement->number} saved as a draft. Review and approve it before sending.");
     }
 
     public function update(
         InvoiceRequest $request,
         Invoice $invoice,
-        InvoiceTotalsCalculator $calculator,
+        InvoiceHeaderAttributes $header,
+        InvoiceLineWriter $lines,
+        InvoiceAttachments $attachments,
     ): RedirectResponse {
         Gate::authorize('update', $invoice);
         $this->assertMutable($invoice);
@@ -179,10 +298,14 @@ final class InvoiceController extends Controller
         /** @var array<string, mixed> $data */
         $data = $request->validated();
 
-        DB::transaction(function () use ($invoice, $data, $calculator): void {
-            $invoice->update($this->headerAttributes($data));
+        DB::transaction(function () use ($invoice, $data, $header, $lines, $attachments, $request): void {
+            OrganisationCurrency::lock($invoice->school_id);
+            $invoice = Invoice::query()->where('school_id', $invoice->school_id)->lockForUpdate()->findOrFail($invoice->id);
+            $this->assertMutable($invoice);
+            $invoice->update($header->fromValidated($data));
 
-            $this->replaceLines($invoice, (array) $data['lines'], $calculator);
+            $lines->replace($invoice, (array) $data['lines']);
+            $attachments->store($invoice, $request->file('attachments', []), (int) auth()->id());
         });
 
         return redirect()
@@ -194,23 +317,33 @@ final class InvoiceController extends Controller
     {
         Gate::authorize('delete', $invoice);
         $this->assertMutable($invoice);
+        abort_if($invoice->replaces_invoice_id !== null, 403, 'A replacement draft must stay linked to the original invoice. Edit it instead.');
 
         $type = $invoice->type;
 
-        DB::transaction(fn () => $invoice->delete());
+        DB::transaction(function () use ($invoice): void {
+            OrganisationCurrency::lock($invoice->school_id);
+            $invoice = Invoice::query()->where('school_id', $invoice->school_id)->lockForUpdate()->findOrFail($invoice->id);
+            $this->assertMutable($invoice);
+            abort_if($invoice->replaces_invoice_id !== null, 403, 'A replacement draft must stay linked to the original invoice. Edit it instead.');
+            $invoice->delete();
+        });
 
         return redirect()
             ->route('admin.invoices.index', ['type' => $type])
             ->with('success', 'Draft deleted.');
     }
 
-    public function approve(Invoice $invoice, ApproveInvoice $action): RedirectResponse
-    {
+    public function approve(
+        Invoice $invoice,
+        ApproveInvoice $action,
+        SendInvoiceEmail $mailer,
+    ): RedirectResponse {
         Gate::authorize('approve', $invoice);
 
         try {
             $approved = $action->execute($invoice, (int) auth()->id());
-        } catch (DocumentNumberUnavailableException|ClosedAccountingPeriodException|DomainException|RuntimeException $e) {
+        } catch (ClosedAccountingPeriodException|DomainException|RuntimeException $e) {
             // Each of these is actionable: register a series, extend the
             // Authority To Print, reopen the period, fix the chart. None of
             // them is a bug worth a 500.
@@ -219,9 +352,122 @@ final class InvoiceController extends Controller
                 ->with('error', $e->getMessage());
         }
 
+        $message = "{$approved->number} approved and posted to the ledger.";
+
+        // Only a document a schedule raised sends itself. Approving an invoice
+        // typed by hand behaves exactly as it did before recurring billing
+        // existed — an operator who was not ready to send one must not have it
+        // leave the building because they approved it.
+        //
+        // Deliberately outside ApproveInvoice: that action's transaction has
+        // committed by the time execution reaches here, which is the only safe
+        // moment to mint a token and hand anything to a mail server.
+        if ($approved->recurring_invoice_id !== null) {
+            try {
+                $message .= ' '.$mailer->execute($approved);
+            } catch (DomainException $e) {
+                // The ledger posting stands. Failing to send is a separate
+                // problem and is reported as one.
+                return redirect()
+                    ->route('admin.invoices.show', $approved)
+                    ->with('error', $message.' It could not be sent: '.$e->getMessage());
+            }
+        }
+
         return redirect()
             ->route('admin.invoices.show', $approved)
-            ->with('success', "{$approved->number} approved and posted to the ledger.");
+            ->with('success', $message);
+    }
+
+    /**
+     * Mints the customer-facing pay link and hands it back to be copied.
+     *
+     * The route has existed since the payments slice; the method it points at
+     * did not, so pressing it was a 500 waiting to happen and
+     * `MintInvoicePayToken` had no callers at all.
+     */
+    public function payLink(Invoice $invoice, MintInvoicePayToken $tokens): RedirectResponse
+    {
+        Gate::authorize('view', $invoice);
+
+        $tenant = Tenant::current();
+
+        if (! $tenant instanceof School) {
+            return back()->with('error', 'No school is current, so a pay link cannot be built.');
+        }
+
+        try {
+            // Minted for its effect on the invoice, not for its return value:
+            // the link reaches the page through `detail()`'s `pay_url` on the
+            // re-render this redirect triggers. Flashing the URL here instead
+            // put a bare address in a toast and left the page with nothing to
+            // copy — `HandleFlashToasts` folds every flash key into `toast`,
+            // so the `flash.payLink` the page was reading never existed.
+            $tokens->execute($invoice);
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Pay link ready.');
+    }
+
+    /**
+     * Email an issued invoice to the person who has to pay it.
+     *
+     * The address is optional on the wire: an operator who does not touch the
+     * field is sending to the one the form showed them, which is the payer's.
+     * A typed address is used for this send only — it is deliberately not
+     * written back to the contact, because a one-off send to a grandparent
+     * must not quietly rewrite the family's billing email.
+     *
+     * `SendInvoiceEmail` treats an explicit address as permission to send
+     * again, so pressing this on an already-sent invoice re-sends it. That is
+     * the case this exists for: "they never got it", or it went to a typo.
+     */
+    public function send(SendInvoiceRequest $request, Invoice $invoice, SendInvoiceEmail $mailer): RedirectResponse
+    {
+        Gate::authorize('send', $invoice);
+
+        /** @var array{email?: ?string, intent?: string} $validated */
+        $validated = $request->validated();
+
+        $contact = $invoice->contact;
+        $typed = trim((string) ($validated['email'] ?? ''));
+        $recipient = $typed !== '' ? $typed : $contact?->email;
+
+        // Validation errors keep the recipient dialog open so a refusal is
+        // visible without implying that an email was requested successfully.
+        if ($contact === null) {
+            throw ValidationException::withMessages(['send' => sprintf(
+                '%s has no payer on record, so there is nobody to send it to.',
+                $invoice->number ?? 'This invoice',
+            )]);
+        }
+
+        if ($recipient === null || $recipient === '') {
+            // Raised here rather than left to the action, whose own message
+            // for this case is worded for an approval that has just happened.
+            throw ValidationException::withMessages([
+                'email' => sprintf(
+                    '%s has no email address on file. Type one to send this invoice.',
+                    $contact->name,
+                ),
+            ]);
+        }
+
+        try {
+            $message = $mailer->execute($invoice, $recipient, ($validated['intent'] ?? null) === 'initial');
+        } catch (DomainException $e) {
+            throw ValidationException::withMessages(['send' => $e->getMessage()]);
+        } catch (Throwable $e) {
+            report($e);
+
+            throw ValidationException::withMessages([
+                'send' => 'The email service did not confirm the send request. Close this dialog, refresh the page, and use Resend invoice if needed.',
+            ]);
+        }
+
+        return back()->with('success', $message);
     }
 
     public function void(Request $request, Invoice $invoice, VoidInvoice $action): RedirectResponse
@@ -280,76 +526,6 @@ final class InvoiceController extends Controller
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    private function headerAttributes(array $data): array
-    {
-        return [
-            'type' => $data['type'],
-            'contact_id' => (int) $data['contact_id'],
-            'reference' => $data['reference'] ?? null,
-            'issue_date' => CarbonImmutable::parse((string) $data['issue_date']),
-            'due_date' => isset($data['due_date']) && $data['due_date'] !== null
-                ? CarbonImmutable::parse((string) $data['due_date'])
-                : null,
-            'is_vat_inclusive' => (bool) $data['is_vat_inclusive'],
-            'notes' => $data['notes'] ?? null,
-            'terms' => $data['terms'] ?? null,
-            'status' => Invoice::STATUS_DRAFT,
-        ];
-    }
-
-    /**
-     * Replace a draft's lines wholesale, then recompute the totals.
-     *
-     * Deleting and re-inserting rather than diffing, for the same reason the
-     * journal does: a draft's lines have no identity worth preserving, and
-     * the audit trail reads better as "these lines were replaced" than as a
-     * scatter of per-line edits. Deletion goes through Eloquent so each
-     * removed line still writes its own audit row.
-     *
-     * @param  array<int, array<string, mixed>>  $lines
-     */
-    private function replaceLines(
-        Invoice $invoice,
-        array $lines,
-        InvoiceTotalsCalculator $calculator,
-    ): void {
-        foreach ($invoice->lines()->get() as $existing) {
-            $existing->delete();
-        }
-
-        $created = [];
-
-        foreach (array_values($lines) as $index => $line) {
-            $created[] = InvoiceLine::create([
-                'invoice_id' => $invoice->getKey(),
-                'line_number' => $index + 1,
-                'description' => (string) $line['description'],
-                'quantity' => number_format((float) $line['quantity'], 4, '.', ''),
-                'unit_price_centavos' => (int) $line['unit_price_centavos'],
-                'account_id' => (int) $line['account_id'],
-                'tax_rate_id' => isset($line['tax_rate_id']) && $line['tax_rate_id'] !== null
-                    ? (int) $line['tax_rate_id']
-                    : null,
-            ]);
-        }
-
-        // Load the rates the calculator needs in one query rather than one
-        // per line.
-        $models = InvoiceLine::query()
-            ->with('taxRate')
-            ->whereIn('id', array_map(static fn (InvoiceLine $l): int => $l->getKey(), $created))
-            ->orderBy('line_number')
-            ->get();
-
-        $calculator->applyTo($invoice, $models);
-
-        foreach ($models as $model) {
-            $model->save();
-        }
-
-        $invoice->save();
-    }
-
     /**
      * @return array<string, mixed>
      */
@@ -357,8 +533,12 @@ final class InvoiceController extends Controller
     {
         return [
             'id' => $invoice->id,
+            'currency' => $invoice->currency,
             'type' => $invoice->type,
             'number' => $invoice->number,
+            // So an officer reviewing forty drafts on a Monday morning can
+            // see which of them a schedule raised overnight.
+            'is_recurring' => $invoice->recurring_invoice_id !== null,
             'reference' => $invoice->reference,
             'contact_name' => $invoice->contact?->name,
             'issue_date' => $invoice->issue_date->toDateString(),
@@ -366,6 +546,7 @@ final class InvoiceController extends Controller
             'status' => $invoice->status,
             'total_centavos' => $invoice->total_centavos,
             'amount_paid_centavos' => $invoice->amount_paid_centavos,
+            'amount_credited_centavos' => $invoice->amount_credited_centavos ?? 0,
             'balance_due_centavos' => $invoice->balanceDue()->centavos(),
             // Per-row permissions so the list offers exactly the actions
             // that are legal for each document.
@@ -376,7 +557,7 @@ final class InvoiceController extends Controller
             // Delete on issued documents.
             'can' => [
                 'update' => $invoice->isMutable() && Gate::allows('update', $invoice),
-                'delete' => $invoice->isMutable() && Gate::allows('delete', $invoice),
+                'delete' => $invoice->isMutable() && $invoice->replaces_invoice_id === null && Gate::allows('delete', $invoice),
                 'approve' => $invoice->isApprovable() && Gate::allows('approve', $invoice),
                 'void' => $invoice->isVoidable() && Gate::allows('void', $invoice),
             ],
@@ -390,6 +571,7 @@ final class InvoiceController extends Controller
     {
         return [
             ...$this->summarise($invoice),
+            'currency_display' => app(InvoicePdf::class)->metadata($invoice)['currency_display'] ?? 'code',
             'is_vat_inclusive' => $invoice->is_vat_inclusive,
             'vatable_sales_centavos' => $invoice->vatable_sales_centavos,
             'vat_exempt_sales_centavos' => $invoice->vat_exempt_sales_centavos,
@@ -398,8 +580,27 @@ final class InvoiceController extends Controller
             'notes' => $invoice->notes,
             'terms' => $invoice->terms,
             'approved_at' => $invoice->approved_at?->toIso8601String(),
+            // Both halves of the send record. Without them the page cannot
+            // tell a sent invoice from an unsent one, and a re-send has no
+            // address to default to.
+            'sent_at' => $invoice->sent_at?->toIso8601String(),
+            'sent_to' => $invoice->sent_to,
+            'pay_url' => $this->payUrl($invoice),
             'voided_at' => $invoice->voided_at?->toIso8601String(),
             'void_reason' => $invoice->void_reason,
+            'reissue_reason' => $invoice->reissue_reason,
+            'attachments' => app(InvoiceAttachments::class)->items($invoice),
+            'attachment_limits' => InvoiceAttachments::limits(),
+            'reissue_source' => $invoice->replacesInvoice === null ? null : [
+                'id' => $invoice->replacesInvoice->id,
+                'number' => $invoice->replacesInvoice->number,
+                'status' => $invoice->replacesInvoice->status,
+            ],
+            'reissue_replacement' => $invoice->replacementInvoice === null ? null : [
+                'id' => $invoice->replacementInvoice->id,
+                'number' => $invoice->replacementInvoice->number,
+                'status' => $invoice->replacementInvoice->status,
+            ],
             'contact' => $invoice->contact === null ? null : [
                 'id' => $invoice->contact->id,
                 'name' => $invoice->contact->name,
@@ -425,6 +626,7 @@ final class InvoiceController extends Controller
                 'line_net_centavos' => $line->line_net_centavos,
                 'line_tax_centavos' => $line->line_tax_centavos,
             ])->values(),
+            'credit_notes' => CreditNote::query()->where(fn ($query) => $query->where('source_invoice_id', $invoice->id)->orWhereHas('allocations', fn ($query) => $query->where('invoice_id', $invoice->id)))->latest('id')->limit(100)->get()->map(fn (CreditNote $note): array => ['id' => $note->id, 'number' => $note->number, 'status' => $note->status, 'issue_date' => $note->issue_date->toDateString(), 'total_centavos' => $note->total_centavos]),
             'payments' => $invoice->allocations
                 ->filter(fn (PaymentAllocation $allocation): bool => $allocation->payment?->isPosted() === true)
                 ->map(fn (PaymentAllocation $allocation): array => [
@@ -437,18 +639,78 @@ final class InvoiceController extends Controller
                 ->values(),
             'can' => [
                 ...$this->summarise($invoice)['can'],
+                'create_credit_note' => app(CreditNoteView::class)->canCreateFor($invoice),
                 'print' => Gate::allows('print', $invoice),
+                'send' => $invoice->isSales() && $invoice->isIssued() && Gate::allows('send', $invoice),
+                'upload_attachments' => $invoice->isPurchase() && ! $invoice->isVoided() && Gate::allows('create', [InvoiceAttachment::class, $invoice]),
+                'reissue' => Gate::allows('reissue', $invoice) && Gate::allows('create', Invoice::class) && Gate::allows('void', $invoice)
+                    && app(InvoiceReissueRules::class)->refusal($invoice) === null,
             ],
         ];
     }
 
+    /** @return array<string, mixed> */
+    private function editable(Invoice $invoice): array
+    {
+        return [
+            'attachments' => app(InvoiceAttachments::class)->items($invoice),
+            'attachment_limits' => InvoiceAttachments::limits(),
+            'can' => ['upload_attachments' => $invoice->isPurchase() && ! $invoice->isVoided() && Gate::allows('create', [InvoiceAttachment::class, $invoice])],
+            'id' => $invoice->id,
+            'number' => $invoice->number,
+            'type' => $invoice->type,
+            'contact_id' => $invoice->contact_id,
+            'lms_student_id' => $invoice->lms_student_id,
+            'reference' => $invoice->reference,
+            'issue_date' => $invoice->issue_date->toDateString(),
+            'due_date' => $invoice->due_date?->toDateString(),
+            'is_vat_inclusive' => $invoice->is_vat_inclusive,
+            'notes' => $invoice->notes,
+            'terms' => $invoice->terms,
+            'lines' => $invoice->lines->map(fn (InvoiceLine $line): array => [
+                'description' => $line->description,
+                'quantity' => (string) $line->quantity,
+                'unit_price_centavos' => $line->unit_price_centavos,
+                'account_id' => $line->account_id,
+                'tax_rate_id' => $line->tax_rate_id,
+            ])->values(),
+        ];
+    }
+
+    /**
+     * The customer-facing link, once one has been minted.
+     *
+     * Null until somebody presses Copy pay link — tokens are minted on demand
+     * so the number of live public URLs stays equal to the number a person
+     * deliberately created, and this only reports what already exists.
+     *
+     * It lives on the payload rather than being flashed back by `payLink()`
+     * because a flash is a worse contract for it: `HandleFlashToasts` folds
+     * every flash key into a `toast` prop, so the URL arrived as toast text
+     * and the page's own read of `flash.payLink` found nothing. On the payload
+     * the link is simply there after the mint, and can be shown as well as
+     * copied.
+     */
+    private function payUrl(Invoice $invoice): ?string
+    {
+        $tenant = Tenant::current();
+
+        if ($invoice->pay_token === null || $invoice->pay_token === '') {
+            return null;
+        }
+
+        if (! $tenant instanceof School) {
+            return null;
+        }
+
+        return route('public.pay.show', [
+            'slug' => $tenant->slug,
+            'token' => $invoice->pay_token,
+        ]);
+    }
+
     /**
      * Everything the create and edit forms need to populate their selects.
-     *
-     * `nextNumber` is a preview of the serial this document would take. It
-     * is deliberately a peek and not an allocation — showing it must never
-     * consume a number, because most drafts are opened and closed without
-     * ever being approved.
      *
      * @return array<string, mixed>
      */
@@ -457,6 +719,7 @@ final class InvoiceController extends Controller
         $isSales = $type === Invoice::TYPE_SALES;
 
         return [
+            'attachment_limits' => InvoiceAttachments::limits(),
             'contactOptions' => Contact::query()
                 ->active()
                 ->when($isSales, fn ($q) => $q->where('is_customer', true))
@@ -464,6 +727,23 @@ final class InvoiceController extends Controller
                 ->orderBy('name')
                 ->get(['id', 'name', 'tin']),
             'accountOptions' => $this->accountOptions($isSales),
+            // The counterparty picker can raise a contact without leaving the
+            // draft, through the same sheet the register uses — so the same
+            // control-account options travel with it. `ContactController@store`
+            // redirects back here, and the new contact arrives in
+            // `contactOptions` on the re-render.
+            'canCreateContact' => Gate::allows('create', Contact::class),
+            'receivableAccountOptions' => $this->controlAccountOptions(ChartOfAccount::TYPE_ASSET),
+            'payableAccountOptions' => $this->controlAccountOptions(ChartOfAccount::TYPE_LIABILITY),
+            // Dev/demo affordance only — super-admin outside production. The
+            // form composes a random draft from the options above rather
+            // than from a fixture, so what it fills is always real data for
+            // this tenant and differs on every click.
+            'canDemoFill' => Gate::allows('dev.demo-fill'),
+            // Students with the contacts responsible for them, so choosing a
+            // student can resolve a payer without a round trip. Sales only —
+            // a supplier's bill has no pupil behind it.
+            'studentOptions' => $isSales ? $this->studentOptions() : [],
             'taxRateOptions' => TaxRate::query()
                 ->active()
                 ->whereIn('type', $isSales
@@ -471,12 +751,68 @@ final class InvoiceController extends Controller
                     : [TaxRate::TYPE_VAT_PURCHASE, TaxRate::TYPE_EXEMPT, TaxRate::TYPE_ZERO_RATED])
                 ->orderBy('code')
                 ->get(['id', 'code', 'name', 'rate_bps', 'type']),
-            'nextNumber' => app(DocumentNumberAllocator::class)->peek(
-                $isSales
-                    ? DocumentNumberSeries::TYPE_SALES_INVOICE
-                    : DocumentNumberSeries::TYPE_BILL,
-            ),
         ];
+    }
+
+    /**
+     * Every student someone in this school is recorded as paying for.
+     *
+     * Built from `pas_contact_students` rather than from the LMS, because a
+     * student nobody is linked to cannot be invoiced anyway — the payer would
+     * fail validation. The primary payer is listed first so the form can take
+     * the head of the list without re-deciding what "primary" means.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function studentOptions(): array
+    {
+        $links = ContactStudent::query()
+            ->with('contact:id,name,tin,address')
+            ->orderByDesc('is_primary_payer')
+            ->orderBy('student_name')
+            ->get();
+
+        $byStudent = [];
+
+        foreach ($links as $link) {
+            $id = $link->lms_student_id;
+
+            $byStudent[$id] ??= [
+                'lms_student_id' => $id,
+                'name' => $link->student_name,
+                'payers' => [],
+            ];
+
+            $byStudent[$id]['payers'][] = [
+                'contact_id' => $link->contact_id,
+                'name' => $link->contact?->name,
+                'tin' => $link->contact?->tin,
+                'address' => $link->contact?->address,
+                'relationship' => $link->relationship,
+                'is_primary_payer' => $link->is_primary_payer,
+            ];
+        }
+
+        return array_values($byStudent);
+    }
+
+    /**
+     * Accounts offered as a control-account override on the new-contact sheet.
+     *
+     * Mirrors ContactController::accountOptions() — a receivable is an asset
+     * and a payable is a liability, and offering the other side is always a
+     * mistake. Duplicated rather than shared because the two controllers own
+     * their own payloads; if a third caller appears, lift it to a service.
+     *
+     * @return Collection<int, ChartOfAccount>
+     */
+    private function controlAccountOptions(string $type): Collection
+    {
+        return ChartOfAccount::query()
+            ->active()
+            ->ofType($type)
+            ->orderBy('code')
+            ->get(['id', 'code', 'name', 'type']);
     }
 
     /**

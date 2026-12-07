@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\ValueObjects\PayPeriodInput;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -33,6 +34,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * One-off allowances ride on `pas_payroll_adjustments` instead of this
  * table.
  *
+ * @property string $currency
  * @property int $id
  * @property int $employee_profile_id
  * @property int $allowance_id
@@ -46,6 +48,7 @@ final class EmployeeAllowance extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<EmployeeAllowanceFactory> */
     use HasFactory;
@@ -61,6 +64,7 @@ final class EmployeeAllowance extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'employee_profile_id',
         'allowance_id',
         'amount_centavos',

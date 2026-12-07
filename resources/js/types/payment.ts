@@ -1,3 +1,4 @@
+import type { CurrencyCode, CurrencyDisplay } from '@/types/currency';
 /**
  * Phase 5 Slice 7 — payment types.
  *
@@ -9,6 +10,7 @@
  * differ. The `type` discriminator says which.
  */
 
+import type { ContactPickerOption } from './contact';
 import type { Paginator } from './pagination';
 
 export type PaymentType = 'receipt' | 'disbursement';
@@ -22,11 +24,8 @@ export type PaymentMethod =
     | 'online'
     | 'other';
 
-export interface PaymentContactOption {
-    id: number;
-    name: string;
-    tin: string | null;
-}
+/** Lean contact shape for the counterparty picker. Shared — see `contact.ts`. */
+export type PaymentContactOption = ContactPickerOption;
 
 /** Asset accounts money can actually move through. Control accounts excluded. */
 export interface CashAccountOption {
@@ -65,6 +64,8 @@ export interface PaymentAllocationRow {
 }
 
 export interface PaymentRow {
+    currency?: CurrencyCode;
+    currency_display?: CurrencyDisplay;
     id: number;
     type: PaymentType;
     contact_name: string | null;
@@ -77,6 +78,14 @@ export interface PaymentRow {
     reference: string | null;
     cash_account_name: string | null;
     status: PaymentStatus;
+    /**
+     * The ledger entry this payment wrote, or null until it is posted.
+     *
+     * Null is the honest answer for a draft — it has written nothing to the
+     * books yet — so the list shows a dash rather than an empty cell that
+     * looks like missing data.
+     */
+    journal_entry: { id: number; entry_number: string | null } | null;
     /**
      * Per-row policy results, so the list renders only the actions that are
      * legal for this payment. Edit and delete are drafts-only; a posted
@@ -91,6 +100,9 @@ export interface PaymentRow {
 }
 
 export interface PaymentDetail extends PaymentRow {
+    acknowledgement: PaymentAcknowledgement | null;
+    acknowledgement_error: string | null;
+    can: PaymentRow['can'] & { create_acknowledgement: boolean };
     notes: string | null;
     posted_at: string | null;
     voided_at: string | null;
@@ -109,6 +121,31 @@ export interface PaymentDetail extends PaymentRow {
     allocations: PaymentAllocationRow[];
 }
 
+export interface PaymentAcknowledgement {
+    id: number;
+    number: string;
+    issue_date: string;
+    issued_at: string;
+    payment_date: string;
+    currency: CurrencyCode;
+    currency_display: CurrencyDisplay;
+    amount_centavos: number;
+    allocated_centavos: number;
+    unallocated_centavos: number;
+    is_voided: boolean;
+    latest_delivery: {
+        id: number;
+        recipient: string;
+        status: 'queued' | 'sent' | 'failed' | 'cancelled';
+        queued_at: string | null;
+        sent_at: string | null;
+        failed_at: string | null;
+        cancelled_at: string | null;
+        last_error: string | null;
+    } | null;
+    can: { download: boolean; send: boolean };
+}
+
 /** Shape the edit page hands to the form. */
 export interface PaymentEditable {
     id: number;
@@ -124,6 +161,7 @@ export interface PaymentEditable {
 }
 
 export interface PaymentFormOptions {
+    initialContactId?: number | null;
     contactOptions: PaymentContactOption[];
     cashAccountOptions: CashAccountOption[];
     /**
@@ -132,10 +170,24 @@ export interface PaymentFormOptions {
      * nobody looks at.
      */
     outstandingInvoices: OutstandingInvoice[];
+    /**
+     * Whether to offer the demo-fill button. Super-admin outside production
+     * only, via the `dev.demo-fill` gate — a development affordance, not a
+     * product feature.
+     */
+    canDemoFill?: boolean;
 }
 
 export interface PaymentIndexProps {
     payments: Paginator<PaymentRow>;
-    filters: { type: PaymentType; status: PaymentStatus | null };
+    filters: {
+        type: PaymentType;
+        /** Free text over reference, gateway reference, notes and payer name. */
+        search: string | null;
+        status: PaymentStatus | null;
+        /** Inclusive payment-date bounds, 'YYYY-MM-DD' or null. */
+        from: string | null;
+        to: string | null;
+    };
     can: { create: boolean };
 }

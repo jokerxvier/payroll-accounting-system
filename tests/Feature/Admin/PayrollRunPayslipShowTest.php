@@ -5,9 +5,21 @@ declare(strict_types=1);
 use App\Models\Pas\PayrollRun;
 use App\Models\Pas\Payslip;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 
 uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    useLmsSqliteMirror();
+    Schema::create('sm_staffs', function (Blueprint $table): void {
+        $table->id();
+        $table->string('full_name')->nullable();
+        $table->string('staff_no')->nullable();
+        $table->string('email')->nullable();
+    });
+});
 
 function authPayslipShowAs(string $role): User
 {
@@ -37,6 +49,51 @@ it('renders the standalone payslip page for super-admin', function () {
                 ->where('payslip.id', $payslip->id)
                 ->has('payslip.audit_lines')
                 ->has('employee'),
+        );
+});
+
+it('hands the screen the same figures the PDF renders from', function () {
+    // The screen and the PDF are one document in two media. The page used to
+    // receive only run/payslip/employee and split `audit_lines` itself, which
+    // is how the two drifted into showing different things.
+    $user = authPayslipShowAs('super-admin');
+    $run = PayrollRun::factory()->computed()->create();
+    $payslip = Payslip::factory()->for($run, 'payrollRun')->create();
+
+    $this->actingAs($user)
+        ->get('/admin/payroll-runs/'.$run->id.'/payslips/'.$payslip->id)
+        ->assertOk()
+        ->assertInertia(
+            fn ($page) => $page
+                ->has('earnings', 1)
+                ->has('deductions', 1)
+                ->has('employerLines')
+                ->has('contributions')
+                ->has('school')
+                // Labels arrive humanised, so the screen cannot print
+                // "(employee)" where the printout does not.
+                ->where('deductions.0.label', 'SSS contribution')
+                // A URL for the browser, never the PDF's base64 data URI:
+                // that would put ~300 KB of image in every page payload.
+                ->where('school.logo_url', fn ($url) => $url === null || ! str_starts_with((string) $url, 'data:')),
+        );
+});
+
+it('sends a contribution ledger the screen does not have to compute', function () {
+    $user = authPayslipShowAs('super-admin');
+    $run = PayrollRun::factory()->computed()->create();
+    $payslip = Payslip::factory()->for($run, 'payrollRun')->create();
+
+    $this->actingAs($user)
+        ->get('/admin/payroll-runs/'.$run->id.'/payslips/'.$payslip->id)
+        ->assertOk()
+        ->assertInertia(
+            fn ($page) => $page
+                ->has('contributions', 1)
+                ->where('contributions.0.label', 'SSS')
+                ->where('contributions.0.yours', 90_000)
+                ->where('contributions.0.school', 0)
+                ->where('contributions.0.credited', 90_000),
         );
 });
 

@@ -1,9 +1,18 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { BookText, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+    BookText,
+    ChevronRight,
+    Pencil,
+    Plus,
+    Search,
+    Trash2,
+    X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -18,6 +27,8 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
+import { Input } from '@/components/ui/input';
 import {
     Select,
     SelectContent,
@@ -33,6 +44,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useTableFilters } from '@/hooks/use-table-filters';
 import {
     create as journalCreate,
     destroy as journalDestroy,
@@ -54,23 +66,41 @@ export default function JournalIndex({
     );
     const [isDeleting, setIsDeleting] = useState(false);
 
-    const onStatusChange = (value: string): void => {
-        router.get(journalIndex().url, value === ALL ? {} : { status: value }, {
-            preserveScroll: true,
-            preserveState: true,
-        });
-    };
-
-    /**
-     * Carry the active status filter across a page change. Passing only
-     * `{ page }` would silently drop it and drop the operator back into an
-     * unfiltered list.
+    /*
+     * The shared filter hook, not another hand-rolled navigate().
+     *
+     * The previous local function existed because four filters have to travel
+     * together or they drop each other — which is exactly what this hook does,
+     * plus the debounce a text search needs.
      */
+    const {
+        filters: current,
+        apply,
+        applyDebounced,
+    } = useTableFilters(
+        {
+            search: filters.search ?? '',
+            status: filters.status ?? '',
+            from: filters.from ?? '',
+            to: filters.to ?? '',
+        },
+        journalIndex().url,
+    );
+
+    const hasFilters =
+        current.search !== '' ||
+        current.status !== '' ||
+        current.from !== '' ||
+        current.to !== '';
+
+    /** Paging carries the filters but is never merged into them. */
     const goPage = (page: number): void => {
         const query: Record<string, string | number> = { page };
 
-        if (filters.status) {
-            query.status = filters.status;
+        for (const key of ['search', 'status', 'from', 'to'] as const) {
+            if (current[key]) {
+                query[key] = current[key];
+            }
         }
 
         router.get(journalIndex().url, query, {
@@ -105,7 +135,7 @@ export default function JournalIndex({
         <>
             <Head title="Journal" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Journal"
@@ -123,9 +153,31 @@ export default function JournalIndex({
                 />
 
                 <div className="flex flex-wrap items-center gap-3">
+                    {/*
+                      First in the row because it is the widest net. The others
+                      narrow a list; this one finds a thing — an entry number,
+                      a document reference, or a payer, since every posting
+                      service writes the counterparty into the narration.
+                    */}
+                    <div className="relative w-[18rem]">
+                        <Search className="absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                            type="search"
+                            aria-label="Search journal entries"
+                            placeholder="Entry number, reference or name…"
+                            defaultValue={current.search}
+                            className="pl-8"
+                            onChange={(e) =>
+                                applyDebounced({ search: e.target.value })
+                            }
+                        />
+                    </div>
+
                     <Select
-                        value={filters.status ?? ALL}
-                        onValueChange={onStatusChange}
+                        value={current.status === '' ? ALL : current.status}
+                        onValueChange={(value) =>
+                            apply({ status: value === ALL ? '' : value })
+                        }
                     >
                         <SelectTrigger
                             className="w-[12rem]"
@@ -140,6 +192,58 @@ export default function JournalIndex({
                             <SelectItem value="voided">Voided</SelectItem>
                         </SelectContent>
                     </Select>
+                    {/*
+                      Bounds are inclusive at both ends, and either can stand
+                      alone — "everything since March" is as common a question
+                      as a closed range, so neither picker requires the other.
+                    */}
+                    <div className="flex items-center gap-2">
+                        <DatePicker
+                            id="filter-from"
+                            value={current.from}
+                            onChange={(value) => apply({ from: value })}
+                            placeholder="From"
+                            className="w-[10.5rem]"
+                        />
+                        <span className="text-xs text-muted-foreground">
+                            to
+                        </span>
+                        <DatePicker
+                            id="filter-to"
+                            value={current.to}
+                            onChange={(value) => apply({ to: value })}
+                            placeholder="To"
+                            className="w-[10.5rem]"
+                        />
+                    </div>
+
+                    {/*
+                      Only when something is actually filtered. A permanent
+                      Clear on an unfiltered list is a control that does
+                      nothing, and it reads as though a filter is on.
+                      `type` is deliberately not reset — it selects which list
+                      you are looking at, not how it is narrowed.
+                    */}
+                    {hasFilters && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-muted-foreground"
+                            onClick={() =>
+                                apply({
+                                    search: '',
+                                    status: '',
+                                    from: '',
+                                    to: '',
+                                })
+                            }
+                        >
+                            <X className="mr-1 h-3.5 w-3.5" />
+                            Clear filters
+                        </Button>
+                    )}
+
                     <span className="text-xs text-muted-foreground tabular-nums">
                         {entries.total}{' '}
                         {entries.total === 1 ? 'entry' : 'entries'}
@@ -264,7 +368,7 @@ export default function JournalIndex({
                         </Button>
                     </div>
                 ) : null}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}

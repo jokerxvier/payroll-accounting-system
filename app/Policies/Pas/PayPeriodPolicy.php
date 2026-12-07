@@ -45,4 +45,9 @@ final class PayPeriodPolicy
     {
         return $user->hasAnyRole(self::SUPER_ADMIN_ROLES);
     }
+
+    public function editDates(User $user, PayPeriod $period): bool
+    {
+        return $user->hasAnyRole(self::SUPER_ADMIN_ROLES);
+    }
 }

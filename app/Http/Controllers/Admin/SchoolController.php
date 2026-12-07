@@ -173,7 +173,7 @@ final class SchoolController extends Controller
         $request->session()->put('current_school_id_override', $school->id);
 
         return redirect()
-            ->back()
+            ->route('workspaces.index')
             ->with('success', "Switched to '{$school->name}'.");
     }
 
@@ -188,7 +188,7 @@ final class SchoolController extends Controller
         $request->session()->forget('current_school_id_override');
 
         return redirect()
-            ->back()
+            ->route('workspaces.index')
             ->with('success', 'Cleared school override.');
     }
 

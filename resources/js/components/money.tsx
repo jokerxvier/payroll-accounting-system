@@ -1,28 +1,34 @@
+import { useMoneyFormatter } from '@/hooks/use-money-formatter';
 import { cn } from '@/lib/utils';
+import type { CurrencyDisplay } from '@/types/currency';
 
 interface MoneyProps {
     amount: number | string;
     currency?: string;
     signed?: boolean;
     showSymbol?: boolean;
+    display?: CurrencyDisplay;
     className?: string;
 }
 
 export function Money({
     amount,
-    currency = 'PHP',
+    currency,
     signed = false,
-    showSymbol = true,
+    showSymbol,
+    display,
     className,
 }: MoneyProps) {
+    const { formatMoney } = useMoneyFormatter();
     const value = typeof amount === 'string' ? Number(amount) : amount;
 
-    const formatted = new Intl.NumberFormat('en-PH', {
-        style: showSymbol ? 'currency' : 'decimal',
-        currency,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    }).format(Math.abs(value));
+    // Through the shared formatter, so a figure in a card and the same figure
+    // in a chart tooltip cannot be spelled differently.
+    const formatted = formatMoney(value, {
+        ...(showSymbol !== undefined ? { showSymbol } : {}),
+        ...(currency !== undefined ? { currency } : {}),
+        ...(display !== undefined ? { display } : {}),
+    });
 
     const isNegative = value < 0;
     const isPositive = value > 0;
@@ -30,7 +36,10 @@ export function Money({
     return (
         <span
             className={cn(
-                'tabular-nums',
+                // Never wrapped: a figure broken across two lines is always
+                // wrong, and a signed one breaks after the minus, which reads
+                // as a stray dash above a positive number.
+                'whitespace-nowrap tabular-nums',
                 signed && isNegative && 'text-destructive',
                 signed && isPositive && 'text-success',
                 className,

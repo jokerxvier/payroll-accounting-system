@@ -169,19 +169,19 @@ export function BracketTableForm({
                             <TableHeader>
                                 <TableRow className="bg-muted/40 hover:bg-muted/40">
                                     <TableHead className="w-[160px] text-xs tracking-wide text-muted-foreground uppercase">
-                                        Lower (₱)
+                                        Lower (PHP)
                                     </TableHead>
                                     <TableHead className="w-[200px] text-xs tracking-wide text-muted-foreground uppercase">
-                                        Upper (₱)
+                                        Upper (PHP)
                                     </TableHead>
                                     <TableHead className="w-[160px] text-xs tracking-wide text-muted-foreground uppercase">
-                                        Base tax (₱)
+                                        Base tax (PHP)
                                     </TableHead>
                                     <TableHead className="w-[140px] text-xs tracking-wide text-muted-foreground uppercase">
                                         Excess rate (%)
                                     </TableHead>
                                     <TableHead className="w-[160px] text-xs tracking-wide text-muted-foreground uppercase">
-                                        Excess over (₱)
+                                        Excess over (PHP)
                                     </TableHead>
                                     <TableHead className="w-[60px]" />
                                 </TableRow>

@@ -12,14 +12,14 @@
                         {{ $line['label'] }}<br>
                         <span class="code">{{ $line['code'] }}</span>
                     </td>
-                    <td class="amount">₱{{ number_format($line['amount'] / 100, 2) }}</td>
+                    <td class="amount">{{ $peso($line['amount']) }}</td>
                 </tr>
             @endforeach
             </tbody>
             <tfoot>
             <tr>
                 <th style="text-align:left">{{ $totalLabel }}</th>
-                <th class="amount">₱{{ number_format($totalCentavos / 100, 2) }}</th>
+                <th class="amount">{{ $peso($totalCentavos) }}</th>
             </tr>
             </tfoot>
         </table>

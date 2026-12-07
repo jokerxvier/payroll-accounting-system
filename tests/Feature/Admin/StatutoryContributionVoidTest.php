@@ -14,9 +14,9 @@ uses(RefreshDatabase::class);
  * POST /admin/contribution-tables/{contribution}/void
  *
  * Pinned behaviors:
- *  - Auth + role gates: only super-admin may void.
+ *  - Auth + role gates: only platform-admin may void.
  *  - Editability gate: 403 on past-dated, superseded, or already-voided
- *    rows. The `void` policy combines super-admin + isEditable() so the
+ *    rows. The `void` policy combines platform-admin + isEditable() so the
  *    same lockout applies as for update.
  *  - On success: voided_at = now(), voided_by_user_id = acting user, and
  *    the row is excluded from every payroll computation path (registry +
@@ -27,7 +27,7 @@ uses(RefreshDatabase::class);
 
 function voidAuthAs(string $role): User
 {
-    $user = User::factory()->create();
+    $user = User::factory()->withoutLmsMirror()->create()->refresh();
     $user->syncRoles([$role]);
 
     return $user;
@@ -43,7 +43,7 @@ it('redirects unauthenticated users to login on void', function () {
         ->assertRedirect('/login');
 });
 
-it('allows payroll-officer and hr to void an editable row', function (string $role) {
+it('forbids payroll-officer and hr to void an editable row', function (string $role) {
     $user = voidAuthAs($role);
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => CarbonImmutable::now()->addDays(7)->toDateString(),
@@ -52,11 +52,11 @@ it('allows payroll-officer and hr to void an editable row', function (string $ro
 
     $this->actingAs($user)
         ->post("/admin/contribution-tables/{$row->id}/void")
-        ->assertRedirect("/admin/contribution-tables/{$row->id}");
+        ->assertForbidden();
 
     $row->refresh();
 
-    expect($row->voided_at)->not->toBeNull();
+    expect($row->voided_at)->toBeNull();
 })->with([
     'payroll-officer',
     'hr',
@@ -81,8 +81,8 @@ it('forbids void for auditor and employee', function (string $role) {
     'employee',
 ]);
 
-it('forbids void on a past-dated row even for super-admin', function () {
-    $user = voidAuthAs('super-admin');
+it('forbids void on a past-dated row even for platform-admin', function () {
+    $user = voidAuthAs('platform-admin');
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => '2020-01-01',
         'effective_to' => null,
@@ -98,8 +98,8 @@ it('forbids void on a past-dated row even for super-admin', function () {
     expect($row->voided_at)->toBeNull();
 });
 
-it('forbids void on an already-voided row even for super-admin', function () {
-    $user = voidAuthAs('super-admin');
+it('forbids void on an already-voided row even for platform-admin', function () {
+    $user = voidAuthAs('platform-admin');
     $previouslyVoidedAt = CarbonImmutable::now()->subDays(2);
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => CarbonImmutable::now()->addDays(7)->toDateString(),
@@ -117,7 +117,7 @@ it('forbids void on an already-voided row even for super-admin', function () {
 });
 
 it('voids a future-dated editable row and stamps the actor', function () {
-    $user = voidAuthAs('super-admin');
+    $user = voidAuthAs('platform-admin');
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => CarbonImmutable::now()->addDays(7)->toDateString(),
         'effective_to' => null,
@@ -136,7 +136,7 @@ it('voids a future-dated editable row and stamps the actor', function () {
 });
 
 it('excludes a voided row from the registry on every future date lookup', function () {
-    $user = voidAuthAs('super-admin');
+    $user = voidAuthAs('platform-admin');
     // Editable today (future-dated, open-ended) so the void policy passes.
     $effectiveFrom = CarbonImmutable::now()->addDays(7);
     $row = StatutoryContribution::factory()->sss()->create([
@@ -162,7 +162,7 @@ it('excludes a voided row from the registry on every future date lookup', functi
 });
 
 it('flashes the exact success message after void', function () {
-    $user = voidAuthAs('super-admin');
+    $user = voidAuthAs('platform-admin');
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => CarbonImmutable::now()->addDays(7)->toDateString(),
         'effective_to' => null,

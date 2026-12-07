@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { TaxRateForm } from '@/components/admin/tax-rate-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { index as taxRatesIndex } from '@/routes/admin/tax-rates';
@@ -16,7 +17,7 @@ export default function TaxRatesEdit({ taxRate, accountOptions }: Props) {
         <>
             <Head title={`Edit ${taxRate.code}`} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={taxRate.name}
@@ -35,7 +36,7 @@ export default function TaxRatesEdit({ taxRate, accountOptions }: Props) {
                     mode={{ kind: 'edit', taxRate }}
                     accountOptions={accountOptions}
                 />
-            </div>
+            </PageContainer>
         </>
     );
 }

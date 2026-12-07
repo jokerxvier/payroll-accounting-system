@@ -3,6 +3,7 @@ import { CalendarRange, Lock, LockOpen, Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -101,7 +102,7 @@ export default function AccountingPeriodsIndex({ periods, can }: Props) {
         <>
             <Head title="Accounting periods" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Accounting periods"
@@ -249,7 +250,7 @@ export default function AccountingPeriodsIndex({ periods, can }: Props) {
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pending !== null}

@@ -5,9 +5,17 @@ declare(strict_types=1);
 namespace App\Actions\Accounting;
 
 use App\Exceptions\ClosedAccountingPeriodException;
+use App\Models\Pas\CreditNote;
+use App\Models\Pas\CreditNoteAllocation;
+use App\Models\Pas\Invoice;
 use App\Models\Pas\JournalEntry;
 use App\Models\Pas\Payment;
+use App\Models\Pas\PaymentAcknowledgement;
+use App\Models\Pas\PaymentAcknowledgementDelivery;
+use App\Models\Pas\School;
+use App\Services\Accounting\CreditNoteHistory;
 use App\Services\Accounting\InvoiceBalanceService;
+use App\Services\OrganisationCurrency;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -61,9 +69,24 @@ final class VoidPayment
         }
 
         return DB::transaction(function () use ($payment, $actorUserId, $reason, $reversalDate): Payment {
+            if (School::current()?->id !== $payment->school_id) {
+                throw new DomainException('The payment does not belong to the selected organisation.');
+            }
+            OrganisationCurrency::lock($payment->school_id);
+            $payment = Payment::query()->where('school_id', $payment->school_id)->lockForUpdate()->findOrFail($payment->id);
+            if (! $payment->isVoidable()) {
+                throw new DomainException('This payment is no longer eligible for cancellation.');
+            }
             $entry = $payment->journal_entry_id !== null
-                ? JournalEntry::query()->find($payment->journal_entry_id)
+                ? JournalEntry::query()->lockForUpdate()->find($payment->journal_entry_id)
                 : null;
+
+            foreach ($payment->allocations()->orderBy('invoice_id')->lockForUpdate()->get() as $allocation) {
+                $invoice = Invoice::query()->where('school_id', $payment->school_id)->lockForUpdate()->findOrFail($allocation->invoice_id);
+                if (CreditNote::query()->where('source_invoice_id', $invoice->id)->whereIn('status', ['approved', 'voided'])->lockForUpdate()->first(['id']) !== null || CreditNoteAllocation::query()->where('invoice_id', $invoice->id)->lockForUpdate()->first(['id']) !== null) {
+                    app(CreditNoteHistory::class)->assertDateNotBeforeActivity($invoice, $reversalDate ?? $entry->date ?? $payment->payment_date);
+                }
+            }
 
             // An entry already reversed needs no second reversal —
             // overshooting would leave the accounts wrong by the full amount
@@ -74,6 +97,7 @@ final class VoidPayment
                     $actorUserId,
                     $reversalDate,
                     $reason !== '' ? $reason : sprintf('Void of payment #%d', $payment->getKey()),
+                    fromDocument: true,
                 );
             }
 
@@ -83,6 +107,20 @@ final class VoidPayment
                 'voided_by_user_id' => $actorUserId,
                 'void_reason' => $reason !== '' ? $reason : null,
             ])->save();
+
+            $acknowledgements = PaymentAcknowledgement::query()->where('school_id', $payment->school_id)
+                ->where('payment_id', $payment->id)->lockForUpdate()->get(['id']);
+            foreach ($acknowledgements as $acknowledgement) {
+                $deliveries = PaymentAcknowledgementDelivery::query()->where('school_id', $payment->school_id)
+                    ->where('payment_acknowledgement_id', $acknowledgement->id)
+                    ->where('status', PaymentAcknowledgementDelivery::STATUS_QUEUED)->lockForUpdate()->get();
+                foreach ($deliveries as $delivery) {
+                    $delivery->update([
+                        'status' => PaymentAcknowledgementDelivery::STATUS_CANCELLED, 'cancelled_at' => now(),
+                        'last_error' => 'The payment was voided. This message was cancelled.',
+                    ]);
+                }
+            }
 
             // After the flip — the allocations stop counting on their own.
             $this->balances->recomputeFor($payment);

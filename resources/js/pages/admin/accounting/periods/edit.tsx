@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { AccountingPeriodForm } from '@/components/admin/accounting-period-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { index as periodsIndex } from '@/routes/admin/accounting-periods';
@@ -15,7 +16,7 @@ export default function AccountingPeriodsEdit({ period }: Props) {
         <>
             <Head title={`Edit ${period.code}`} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={period.name ?? period.code}
@@ -31,7 +32,7 @@ export default function AccountingPeriodsEdit({ period }: Props) {
                 />
 
                 <AccountingPeriodForm mode={{ kind: 'edit', period }} />
-            </div>
+            </PageContainer>
         </>
     );
 }

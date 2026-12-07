@@ -184,8 +184,9 @@ final class StatutoryContributionController extends Controller
             'contribution' => $contribution,
             'history' => $history,
             'can' => [
-                'update' => Gate::allows('update', $contribution),
-                'void' => Gate::allows('void', $contribution),
+                'create' => Gate::allows('create', StatutoryContribution::class),
+                'update' => $contribution->isEditable() && Gate::allows('update', $contribution),
+                'void' => $contribution->isEditable() && Gate::allows('void', $contribution),
             ],
         ]);
     }
@@ -198,6 +199,7 @@ final class StatutoryContributionController extends Controller
     public function edit(StatutoryContribution $contribution): Response
     {
         Gate::authorize('update', $contribution);
+        abort_unless($contribution->isEditable(), 403);
 
         return Inertia::render('admin/contribution-tables/edit', [
             'contribution' => $contribution,
@@ -221,6 +223,7 @@ final class StatutoryContributionController extends Controller
         StatutoryContributionUpdateRequest $request,
         StatutoryContribution $contribution,
     ): RedirectResponse {
+        abort_unless($contribution->isEditable(), 403);
         /** @var array{contribution_code: string, label: string, algorithm: string, application_order: int, applies_to: string, effective_from: string, rules: array<string, mixed>, notes?: ?string} $data */
         $data = $request->validated();
 
@@ -250,6 +253,7 @@ final class StatutoryContributionController extends Controller
     public function void(Request $request, StatutoryContribution $contribution): RedirectResponse
     {
         Gate::authorize('void', $contribution);
+        abort_unless($contribution->isEditable(), 403);
 
         // The 'auth' middleware in routes/admin.php already guarantees a user
         // is bound to the request, so user() is non-null here. The explicit

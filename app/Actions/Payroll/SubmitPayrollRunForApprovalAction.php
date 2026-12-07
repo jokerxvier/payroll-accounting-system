@@ -28,6 +28,13 @@ final class SubmitPayrollRunForApprovalAction
         }
 
         return DB::transaction(function () use ($run, $actorUserId): PayrollRun {
+            $lock = app(LockPayrollRunAction::class);
+            $locked = $lock->execute($run);
+            $lock->assertUnchanged($run, $locked);
+            $run = $locked;
+            if (! $run->isSubmittable()) {
+                throw new DomainException('The payroll status changed. Reload before continuing.');
+            }
             $run->forceFill([
                 'status' => PayrollRun::STATUS_PENDING_APPROVAL,
                 'submitted_at' => now(),

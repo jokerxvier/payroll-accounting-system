@@ -1,19 +1,15 @@
 import { Head, useForm } from '@inertiajs/react';
+import { AccountPicker } from '@/components/admin/account-picker';
+import { CutoverNote } from '@/components/admin/cutover-note';
 import { ReportExportMenu } from '@/components/admin/report-export-menu';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import {
     Table,
     TableBody,
@@ -23,6 +19,11 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { generalLedger as generalLedgerRoute } from '@/routes/admin/reports';
 import type { AccountLedger, LedgerAccountOption } from '@/types/ledger-report';
 
@@ -30,6 +31,54 @@ interface Props {
     filters: { from: string; to: string; account_id: number | null };
     accountOptions: LedgerAccountOption[];
     ledger: AccountLedger | null;
+    booksOpenedOn?: string | null;
+    /** The report this ledger was opened from, when it was. */
+    backHref?: string | null;
+}
+
+/**
+ * The other side of an entry, without letting one entry stretch the table.
+ *
+ * An ordinary posting names one or two contra accounts and reads fine in
+ * full. A cutover snapshot names twenty, and joining those into one string
+ * widened the column past the viewport — putting a horizontal scrollbar under
+ * every row in the ledger, including the short ones it had nothing to do with.
+ *
+ * Two are shown rather than one because a two-sided entry is the common case:
+ * collapsing a receipt against a receivable to "+1 more" would hide half of
+ * something that already fitted. The rest stay reachable rather than lost —
+ * the exports keep the complete list regardless.
+ */
+function ContraAccounts({ accounts }: { accounts: string[] }) {
+    const VISIBLE = 2;
+
+    if (accounts.length === 0) {
+        return null;
+    }
+
+    const shown = accounts.slice(0, VISIBLE);
+    const hidden = accounts.slice(VISIBLE);
+
+    return (
+        <span className="flex flex-wrap items-baseline gap-x-1">
+            <span>{shown.join('; ')}</span>
+            {hidden.length > 0 && (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <button
+                            type="button"
+                            className="cursor-help underline decoration-dotted underline-offset-2"
+                        >
+                            +{hidden.length} more
+                        </button>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-xs">
+                        {hidden.join('; ')}
+                    </TooltipContent>
+                </Tooltip>
+            )}
+        </span>
+    );
 }
 
 function Amount({ centavos }: { centavos: number }) {
@@ -44,6 +93,8 @@ export default function GeneralLedgerReport({
     filters,
     accountOptions,
     ledger,
+    booksOpenedOn,
+    backHref,
 }: Props) {
     const form = useForm({
         from: filters.from,
@@ -53,6 +104,14 @@ export default function GeneralLedgerReport({
 
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
+
+        // Carried along, or changing the dates would take away the way back
+        // to the report this ledger was opened from.
+        form.transform((data) => ({
+            ...data,
+            ...(backHref ? { return_to: backHref } : {}),
+        }));
+
         form.get(generalLedgerRoute().url, {
             preserveScroll: true,
             preserveState: true,
@@ -65,17 +124,24 @@ export default function GeneralLedgerReport({
         <>
             <Head title="General ledger" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="FINANCIAL REPORTS"
                     title="General ledger"
                     description="One account's posted movement in date order, with the balance brought forward and a running balance on every line."
+                    backHref={backHref ?? undefined}
                     actions={
                         <ReportExportMenu
                             baseUrl={exportUrl}
                             disabled={ledger === null}
                         />
                     }
+                />
+
+                <CutoverNote
+                    booksOpenedOn={booksOpenedOn}
+                    from={filters.from}
+                    to={filters.to}
                 />
 
                 <Card>
@@ -89,54 +155,49 @@ export default function GeneralLedgerReport({
                             onSubmit={submit}
                             className="flex flex-wrap items-end gap-3"
                         >
-                            <div className="space-y-1">
+                            {/*
+                              Width on the wrapper, not the trigger: the
+                              picker's button is inline-flex, so a width class
+                              on it collapses to the content.
+                            */}
+                            <div className="w-[22rem] space-y-1">
                                 <Label htmlFor="account_id">Account</Label>
-                                <Select
-                                    value={form.data.account_id}
-                                    onValueChange={(value) =>
-                                        form.setData('account_id', value)
+                                <AccountPicker
+                                    id="account_id"
+                                    options={accountOptions}
+                                    value={
+                                        form.data.account_id
+                                            ? Number(form.data.account_id)
+                                            : null
                                     }
-                                >
-                                    <SelectTrigger
-                                        id="account_id"
-                                        className="w-[22rem]"
-                                    >
-                                        <SelectValue placeholder="Choose an account…" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {accountOptions.map((account) => (
-                                            <SelectItem
-                                                key={account.id}
-                                                value={String(account.id)}
-                                            >
-                                                {account.code} {account.name}
-                                                {!account.is_active &&
-                                                    ' (inactive)'}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-1">
-                                <Label htmlFor="from">From</Label>
-                                <Input
-                                    id="from"
-                                    type="date"
-                                    value={form.data.from}
-                                    onChange={(event) =>
-                                        form.setData('from', event.target.value)
+                                    onSelect={(accountId) =>
+                                        form.setData(
+                                            'account_id',
+                                            String(accountId),
+                                        )
                                     }
                                 />
                             </div>
-                            <div className="space-y-1">
-                                <Label htmlFor="to">To</Label>
-                                <Input
-                                    id="to"
-                                    type="date"
-                                    value={form.data.to}
-                                    onChange={(event) =>
-                                        form.setData('to', event.target.value)
+                            <div className="w-[11rem] space-y-1">
+                                <Label htmlFor="from">From</Label>
+                                <DatePicker
+                                    id="from"
+                                    value={form.data.from}
+                                    onChange={(value) =>
+                                        form.setData('from', value)
                                     }
+                                    placeholder="From"
+                                />
+                            </div>
+                            <div className="w-[11rem] space-y-1">
+                                <Label htmlFor="to">To</Label>
+                                <DatePicker
+                                    id="to"
+                                    value={form.data.to}
+                                    onChange={(value) =>
+                                        form.setData('to', value)
+                                    }
+                                    placeholder="To"
                                 />
                             </div>
                             <Button
@@ -267,10 +328,12 @@ export default function GeneralLedgerReport({
                                                         {line.description ??
                                                             line.narration}
                                                     </TableCell>
-                                                    <TableCell className="text-xs text-muted-foreground">
-                                                        {line.contra_accounts.join(
-                                                            '; ',
-                                                        )}
+                                                    <TableCell className="max-w-[22rem] text-xs text-muted-foreground">
+                                                        <ContraAccounts
+                                                            accounts={
+                                                                line.contra_accounts
+                                                            }
+                                                        />
                                                     </TableCell>
                                                     <TableCell className="text-right">
                                                         <Amount
@@ -341,7 +404,7 @@ export default function GeneralLedgerReport({
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
         </>
     );
 }

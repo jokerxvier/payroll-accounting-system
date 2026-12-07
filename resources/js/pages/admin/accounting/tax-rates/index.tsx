@@ -3,6 +3,7 @@ import { Pencil, Percent, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -80,7 +81,7 @@ export default function TaxRatesIndex({ taxRates, can }: Props) {
         <>
             <Head title="Tax rates" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Tax rates"
@@ -240,7 +241,7 @@ export default function TaxRatesIndex({ taxRates, can }: Props) {
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}

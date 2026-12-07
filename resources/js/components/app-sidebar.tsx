@@ -1,35 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import {
-    BarChart3,
-    BookOpen,
-    BookText,
-    Contact as ContactIcon,
-    Building2,
-    Calculator,
-    CalendarDays,
-    CalendarRange,
-    Check,
-    ChevronsUpDown,
-    FileInput,
-    FileSearch,
-    FileText,
-    Hash,
-    LayoutGrid,
-    MinusCircle,
-    Percent,
-    PlayCircle,
-    Scale,
-    ScrollText,
-    PlusCircle,
-    RotateCcw,
-    ShieldCheck,
-    Sigma,
-    Users,
-    Wallet,
-} from 'lucide-react';
+import { Building2, Check, ChevronsUpDown, RotateCcw } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
-import { NavFooter } from '@/components/nav-footer';
-import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
 import {
     DropdownMenu,
@@ -49,298 +20,45 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
+    useSidebar,
 } from '@/components/ui/sidebar';
-import { useCurrentUrl } from '@/hooks/use-current-url';
+import { useWorkspace } from '@/hooks/use-workspace';
+import {
+    getAdministrationNavigation,
+    isWorkspaceLinkActive,
+} from '@/lib/workspaces';
+import type { WorkspaceId } from '@/lib/workspaces';
 import { dashboard } from '@/routes';
-import { index as adminAccountingPeriodsIndex } from '@/routes/admin/accounting-periods';
-import { index as adminAllowancesIndex } from '@/routes/admin/allowances';
-import { index as adminChartOfAccountsIndex } from '@/routes/admin/chart-of-accounts';
-import { index as adminContactsIndex } from '@/routes/admin/contacts';
-import { index as adminContributionTablesIndex } from '@/routes/admin/contribution-tables';
-import { index as adminDeductionTypesIndex } from '@/routes/admin/deduction-types';
-import { index as adminDocumentSeriesIndex } from '@/routes/admin/document-series';
-import { index as adminInvoicesIndex } from '@/routes/admin/invoices';
-import { index as adminJournalEntriesIndex } from '@/routes/admin/journal-entries';
-import { index as adminPayPeriodsIndex } from '@/routes/admin/pay-periods';
-import { index as adminPaymentsIndex } from '@/routes/admin/payments';
-import { index as adminPayrollRunsIndex } from '@/routes/admin/payroll-runs';
-import {
-    generalLedger as adminGeneralLedgerReport,
-    journalReport as adminJournalReport,
-    trialBalance as adminTrialBalanceReport,
-} from '@/routes/admin/reports';
-import {
-    index as adminSchoolsIndex,
-    switchMethod as adminSchoolsSwitch,
-} from '@/routes/admin/schools';
+import { switchMethod as adminSchoolsSwitch } from '@/routes/admin/schools';
 import { clear as adminSchoolsSwitchClear } from '@/routes/admin/schools/switch';
-import { index as adminTaxRatesIndex } from '@/routes/admin/tax-rates';
-import { index as employeesIndex } from '@/routes/employees';
-import { show as payrollPreviewShow } from '@/routes/payroll/preview';
 import type { NavItem } from '@/types';
-
-/**
- * Sidebar visibility constants — each one mirrors the role list in a
- * specific backend policy or controller gate. Keep these in sync with the
- * source of truth on every PR. Per CLAUDE.md "Sidebar gating must mirror
- * the page's authorization": the visible-to-role set must equal the
- * page's policy/gate set.
- */
-
-// Mirrors EmployeeProfilePolicy::viewAny() + the global Gate::before
-// in AuthServiceProvider that short-circuits every policy for
-// `platform-admin` (the cross-tenant operator role). Platform admins see
-// every section within whichever tenant they've switched to.
-const EMPLOYEE_DIRECTORY_ROLES = [
-    'platform-admin',
-    'super-admin',
-    'payroll-officer',
-    'hr',
-    'auditor',
-] as const;
-
-// Mirrors PayrollPreviewPolicy::preview() (Gate) and PayrollRunPolicy::viewAny()
-// + ReportsController::REPORT_ROLES. The "maker" half of the maker-checker
-// payroll workflow. Platform admins included via the Gate::before
-// short-circuit.
-const PAYROLL_MAKER_ROLES = [
-    'platform-admin',
-    'super-admin',
-    'payroll-officer',
-    'hr',
-] as const;
-
-// Mirrors viewAny() on AllowancePolicy, DeductionTypePolicy,
-// StatutoryContributionPolicy, and PayPeriodPolicy. Catalog read-only for
-// makers; catalog mutation is super-admin (gated server-side via `can`).
-const CATALOG_READ_ROLES = [
-    'platform-admin',
-    'super-admin',
-    'payroll-officer',
-    'hr',
-] as const;
-
-// Mirrors App\Policies\Pas\AccountingRoles::VIEW — the role list shared by
-// ChartOfAccountPolicy, TaxRatePolicy, and AccountingPeriodPolicy. Read
-// access is the union; mutation and the narrower period close/reopen are
-// gated server-side and surfaced per row via `can` flags. `payroll-officer`
-// is present because config/payroll.php maps the LMS "Accountant" role to it
-// (see the AccountingRoles docblock). Platform admins included via the
-// Gate::before short-circuit.
-const ACCOUNTING_ROLES = [
-    'platform-admin',
-    'super-admin',
-    'accountant',
-    'payroll-officer',
-    'auditor',
-] as const;
-
-// Mirrors AuditLogController::ALLOWED_ROLES.
-const AUDIT_ROLES = ['platform-admin', 'super-admin', 'auditor'] as const;
-
-// Mirrors app/Policies/Pas/SchoolPolicy.php — platform-admin only
-// (payroll-native users with no LMS counterpart). The role is gated by
-// lms_user_id IS NULL on the backend; the frontend trusts auth.user.roles
-// because the prop is computed server-side in HandleInertiaRequests, where
-// the same lms_user_id IS NULL check is applied before the role list ships.
-const SCHOOLS_ADMIN_ROLES = ['platform-admin'] as const;
-
-const mainNavItems: NavItem[] = [
-    {
-        title: 'Dashboard',
-        href: dashboard(),
-        icon: LayoutGrid,
-    },
-];
-
-const employeeNavItems: NavItem[] = [
-    {
-        title: 'Employees',
-        href: employeesIndex(),
-        icon: Users,
-    },
-];
-
-const payrollNavItems: NavItem[] = [
-    {
-        title: 'Preview',
-        href: payrollPreviewShow(),
-        icon: Calculator,
-    },
-    {
-        title: 'Payroll runs',
-        href: adminPayrollRunsIndex(),
-        icon: PlayCircle,
-    },
-    {
-        title: 'Payroll summary',
-        href: '/admin/reports/payroll-summary',
-        icon: BarChart3,
-    },
-    {
-        title: 'Employee history',
-        href: '/admin/reports/employee-history',
-        icon: Users,
-    },
-];
-
-const catalogNavItems: NavItem[] = [
-    {
-        title: 'Contribution tables',
-        href: adminContributionTablesIndex(),
-        icon: ShieldCheck,
-    },
-    {
-        title: 'Deduction types',
-        href: adminDeductionTypesIndex(),
-        icon: MinusCircle,
-    },
-    {
-        title: 'Allowances',
-        href: adminAllowancesIndex(),
-        icon: PlusCircle,
-    },
-    {
-        title: 'Pay periods',
-        href: adminPayPeriodsIndex(),
-        icon: CalendarDays,
-    },
-];
-
-const accountingNavItems: NavItem[] = [
-    {
-        title: 'Chart of accounts',
-        href: adminChartOfAccountsIndex(),
-        icon: BookOpen,
-    },
-    {
-        title: 'Journal',
-        href: adminJournalEntriesIndex(),
-        icon: BookText,
-    },
-    // Mirrors App\Policies\Pas\InvoicePolicy::viewAny, which reuses
-    // AccountingRoles::VIEW — same set as the group gate above, so no
-    // per-item gating is needed.
-    {
-        title: 'Invoices',
-        href: adminInvoicesIndex(),
-        icon: FileText,
-    },
-    // Bills share the invoice controller and policy — the `type` filter is
-    // what separates them. Its own entry because a screen reachable only by
-    // hand-editing a query string is not reachable.
-    {
-        title: 'Bills',
-        href: adminInvoicesIndex({ query: { type: 'purchase' } }),
-        icon: FileInput,
-    },
-    // Mirrors App\Policies\Pas\PaymentPolicy::viewAny, which reuses
-    // AccountingRoles::VIEW — same set as the group gate above.
-    {
-        title: 'Payments',
-        href: adminPaymentsIndex(),
-        icon: Wallet,
-    },
-    // Mirrors App\Policies\Pas\ContactPolicy, which reuses AccountingRoles.
-    {
-        title: 'Contacts',
-        href: adminContactsIndex(),
-        icon: ContactIcon,
-    },
-    {
-        title: 'Tax rates',
-        href: adminTaxRatesIndex(),
-        icon: Percent,
-    },
-    {
-        title: 'Periods',
-        href: adminAccountingPeriodsIndex(),
-        icon: CalendarRange,
-    },
-    // The three ledger reports. LedgerReportController authorizes all of them
-    // through JournalEntryPolicy::viewAny — reading a report is reading the
-    // ledger — which is AccountingRoles::VIEW, the same set as the group gate
-    // above, so no per-item gating is needed.
-    {
-        title: 'Trial balance',
-        href: adminTrialBalanceReport(),
-        icon: Scale,
-    },
-    {
-        title: 'General ledger',
-        href: adminGeneralLedgerReport(),
-        icon: ScrollText,
-    },
-    {
-        title: 'Journal report',
-        href: adminJournalReport(),
-        icon: Sigma,
-    },
-    // Mirrors App\Policies\Pas\DocumentNumberSeriesPolicy::viewAny, which
-    // reuses AccountingRoles::VIEW. Editing is narrower (POST_LEDGER), and
-    // that is gated per-row by the `can.update` flag the controller sends.
-    {
-        title: 'Document numbering',
-        href: adminDocumentSeriesIndex(),
-        icon: Hash,
-    },
-];
-
-const auditNavItems: NavItem[] = [
-    {
-        title: 'Audit log',
-        href: '/admin/audit-logs',
-        icon: FileSearch,
-    },
-];
-
-const schoolsAdminNavItems: NavItem[] = [
-    {
-        title: 'Schools',
-        href: adminSchoolsIndex(),
-        icon: Building2,
-    },
-];
-
-const footerNavItems: NavItem[] = [];
-
-function hasAnyRole(
-    userRoles: readonly string[],
-    allowed: readonly string[],
-): boolean {
-    return allowed.some((role) => userRoles.includes(role));
-}
+import type { CurrentTenant } from '@/types/global';
 
 export function AppSidebar() {
+    const { url, props } = usePage();
     const {
         auth,
         currentTenant,
         availableTenants,
         tenantOverrideActive,
         sidebarHiddenSections,
-    } = usePage().props;
-    const userRoles = auth.user?.roles ?? [];
-
-    // Config-driven presentational hide for sidebar nav groups (demos, etc).
-    // Sourced from PAYROLL_SIDEBAR_HIDDEN_SECTIONS via config/payroll.php.
-    // Backend authorisation is unchanged — direct URLs still resolve.
-    const isHidden = (section: string): boolean =>
-        sidebarHiddenSections.includes(section);
-
-    const canViewEmployees =
-        hasAnyRole(userRoles, EMPLOYEE_DIRECTORY_ROLES) &&
-        !isHidden('directory');
-    const canViewPayroll =
-        hasAnyRole(userRoles, PAYROLL_MAKER_ROLES) && !isHidden('payroll');
-    const canViewCatalog =
-        hasAnyRole(userRoles, CATALOG_READ_ROLES) && !isHidden('catalog');
-    const canViewAccounting =
-        hasAnyRole(userRoles, ACCOUNTING_ROLES) && !isHidden('accounting');
-    const canViewAudit =
-        hasAnyRole(userRoles, AUDIT_ROLES) && !isHidden('audit');
-    const canManageSchools =
-        hasAnyRole(userRoles, SCHOOLS_ADMIN_ROLES) && !isHidden('tenants');
+        workspacePermissions,
+    } = props;
+    const { workspace, currentWorkspace, navigation, selectWorkspace } =
+        useWorkspace();
+    const { isMobile, setOpenMobile } = useSidebar();
     const canSwitchTenant = availableTenants.length > 1;
+    const purchaseInvoice =
+        props.type === 'purchase' ||
+        (typeof props.invoice === 'object' &&
+            props.invoice !== null &&
+            'type' in props.invoice &&
+            props.invoice.type === 'purchase');
+    const administrationItems = getAdministrationNavigation(
+        auth.user.roles,
+        sidebarHiddenSections,
+        workspacePermissions,
+    );
 
     const handleSwitchTo = (schoolId: number): void => {
         router.post(
@@ -349,13 +67,17 @@ export function AppSidebar() {
             { preserveScroll: false, preserveState: false },
         );
     };
-
     const handleClearOverride = (): void => {
         router.post(
             adminSchoolsSwitchClear().url,
             {},
             { preserveScroll: false, preserveState: false },
         );
+    };
+    const closeMobileSidebar = (): void => {
+        if (isMobile) {
+            setOpenMobile(false);
+        }
     };
 
     return (
@@ -364,7 +86,11 @@ export function AppSidebar() {
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <SidebarMenuButton size="lg" asChild>
-                            <Link href={dashboard()} prefetch>
+                            <Link
+                                href={currentWorkspace?.href ?? dashboard()}
+                                prefetch
+                                onClick={closeMobileSidebar}
+                            >
                                 <AppLogo />
                             </Link>
                         </SidebarMenuButton>
@@ -378,10 +104,7 @@ export function AppSidebar() {
                                 title={`Active tenant: ${currentTenant.name} (${currentTenant.slug}). Click to switch.`}
                             >
                                 <span className="flex min-w-0 items-center gap-1.5">
-                                    <Building2
-                                        className="h-3 w-3 flex-shrink-0 text-muted-foreground"
-                                        aria-hidden="true"
-                                    />
+                                    <TenantMark tenant={currentTenant} />
                                     <span className="truncate font-medium text-sidebar-foreground">
                                         {currentTenant.name}
                                     </span>
@@ -447,79 +170,189 @@ export function AppSidebar() {
                             className="mx-2 mt-1 flex items-center gap-1.5 rounded-md border border-sidebar-border/60 bg-sidebar-accent/40 px-2 py-1 text-xs group-data-[collapsible=icon]:hidden"
                             title={`Active tenant: ${currentTenant.name} (${currentTenant.slug})`}
                         >
-                            <Building2
-                                className="h-3 w-3 flex-shrink-0 text-muted-foreground"
-                                aria-hidden="true"
-                            />
+                            <TenantMark tenant={currentTenant} />
                             <span className="truncate font-medium text-sidebar-foreground">
                                 {currentTenant.name}
                             </span>
                         </div>
                     )
                 ) : null}
+                {currentWorkspace && (
+                    <SidebarMenu className="mt-2">
+                        <SidebarMenuItem>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <SidebarMenuButton
+                                        size="lg"
+                                        aria-label={`Workspace: ${currentWorkspace.title}. Switch workspace`}
+                                        tooltip={`Workspace: ${currentWorkspace.title}`}
+                                        className="border border-sidebar-border bg-sidebar-accent/50 data-[state=open]:bg-sidebar-accent"
+                                    >
+                                        <currentWorkspace.icon
+                                            className="size-4 text-primary"
+                                            aria-hidden="true"
+                                        />
+                                        <span className="grid flex-1 gap-0.5 text-left group-data-[collapsible=icon]:hidden">
+                                            <span className="text-[0.6875rem] leading-none text-muted-foreground">
+                                                Workspace
+                                            </span>
+                                            <span className="text-sm font-semibold">
+                                                {currentWorkspace.title}
+                                            </span>
+                                        </span>
+                                        <ChevronsUpDown
+                                            className="ml-auto size-4 group-data-[collapsible=icon]:hidden"
+                                            aria-hidden="true"
+                                        />
+                                    </SidebarMenuButton>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                    align="start"
+                                    side={isMobile ? 'bottom' : 'right'}
+                                    className="w-64"
+                                >
+                                    <DropdownMenuLabel>
+                                        Switch workspace
+                                    </DropdownMenuLabel>
+                                    <DropdownMenuSeparator />
+                                    {navigation.map((item) => (
+                                        <DropdownMenuItem
+                                            key={item.id}
+                                            aria-label={
+                                                item.id === workspace
+                                                    ? `${item.title}, current workspace`
+                                                    : item.title
+                                            }
+                                            aria-description={item.description}
+                                            onSelect={() => {
+                                                closeMobileSidebar();
+                                                selectWorkspace(item.id);
+                                            }}
+                                            className="gap-3 py-2.5"
+                                        >
+                                            <item.icon
+                                                className="size-4"
+                                                aria-hidden="true"
+                                            />
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block font-medium">
+                                                    {item.title}
+                                                </span>
+                                                <span className="block text-xs text-muted-foreground">
+                                                    {item.description}
+                                                </span>
+                                            </span>
+                                            {item.id === workspace && (
+                                                <Check
+                                                    className="size-4 text-primary"
+                                                    aria-hidden="true"
+                                                />
+                                            )}
+                                            {item.id === workspace && (
+                                                <span className="sr-only">
+                                                    Current workspace
+                                                </span>
+                                            )}
+                                        </DropdownMenuItem>
+                                    ))}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </SidebarMenuItem>
+                    </SidebarMenu>
+                )}
             </SidebarHeader>
-
             <SidebarContent>
-                <NavMain items={mainNavItems} />
-                {canViewEmployees && (
-                    <SidebarSection
-                        label="Directory"
-                        items={employeeNavItems}
-                    />
-                )}
-                {canViewPayroll && (
-                    <SidebarSection label="Payroll" items={payrollNavItems} />
-                )}
-                {canViewCatalog && (
-                    <SidebarSection label="Catalog" items={catalogNavItems} />
-                )}
-                {canViewAccounting && (
-                    <SidebarSection
-                        label="Accounting"
-                        items={accountingNavItems}
-                    />
-                )}
-                {canViewAudit && (
-                    <SidebarSection label="Audit" items={auditNavItems} />
-                )}
-                {canManageSchools && (
-                    <SidebarSection
-                        label="Tenants"
-                        items={schoolsAdminNavItems}
-                    />
+                {currentWorkspace && (
+                    <SidebarGroup className="px-2 py-0">
+                        <SidebarGroupLabel>
+                            {currentWorkspace.title}
+                        </SidebarGroupLabel>
+                        <NavLinks
+                            items={currentWorkspace.items}
+                            url={url}
+                            workspace={workspace}
+                            purchaseInvoice={purchaseInvoice}
+                            onNavigate={closeMobileSidebar}
+                        />
+                    </SidebarGroup>
                 )}
             </SidebarContent>
-
             <SidebarFooter>
-                <NavFooter items={footerNavItems} className="mt-auto" />
+                <NavLinks
+                    items={administrationItems}
+                    url={url}
+                    workspace={workspace}
+                    purchaseInvoice={purchaseInvoice}
+                    onNavigate={closeMobileSidebar}
+                />
                 <NavUser />
             </SidebarFooter>
         </Sidebar>
     );
 }
 
-function SidebarSection({ label, items }: { label: string; items: NavItem[] }) {
-    const { isCurrentUrl } = useCurrentUrl();
-
+function NavLinks({
+    items,
+    url,
+    workspace,
+    purchaseInvoice,
+    onNavigate,
+}: {
+    items: NavItem[];
+    url: string;
+    workspace: WorkspaceId | null;
+    purchaseInvoice: boolean;
+    onNavigate: () => void;
+}) {
     return (
-        <SidebarGroup className="px-2 py-0">
-            <SidebarGroupLabel>{label}</SidebarGroupLabel>
-            <SidebarMenu>
-                {items.map((item) => (
+        <SidebarMenu>
+            {items.map((item) => {
+                const active = isWorkspaceLinkActive(
+                    item,
+                    url,
+                    workspace,
+                    purchaseInvoice,
+                );
+
+                return (
                     <SidebarMenuItem key={item.title}>
                         <SidebarMenuButton
                             asChild
-                            isActive={isCurrentUrl(item.href)}
-                            tooltip={{ children: item.title }}
+                            isActive={active}
+                            tooltip={item.title}
                         >
-                            <Link href={item.href} prefetch>
-                                {item.icon && <item.icon />}
+                            <Link
+                                href={item.href}
+                                prefetch
+                                aria-current={active ? 'page' : undefined}
+                                onClick={onNavigate}
+                            >
+                                {item.icon && <item.icon aria-hidden="true" />}
                                 <span>{item.title}</span>
                             </Link>
                         </SidebarMenuButton>
                     </SidebarMenuItem>
-                ))}
-            </SidebarMenu>
-        </SidebarGroup>
+                );
+            })}
+        </SidebarMenu>
+    );
+}
+
+function TenantMark({ tenant }: { tenant: CurrentTenant }) {
+    if (tenant.logo_url) {
+        return (
+            <img
+                src={tenant.logo_url}
+                alt=""
+                className="h-3.5 w-3.5 flex-shrink-0 rounded-[2px] object-contain"
+            />
+        );
+    }
+
+    return (
+        <Building2
+            className="h-3 w-3 flex-shrink-0 text-muted-foreground"
+            aria-hidden="true"
+        />
     );
 }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Actions\Payroll;
 
 use App\Models\Pas\PayrollRun;
+use App\Models\User;
+use App\Policies\Pas\PayrollRunPolicy;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -17,6 +19,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class ApprovePayrollRunAction
 {
+    public function __construct(private readonly PayrollRunPolicy $policy) {}
+
     public function execute(PayrollRun $run, int $actorUserId): PayrollRun
     {
         if ($run->status !== PayrollRun::STATUS_PENDING_APPROVAL) {
@@ -27,6 +31,18 @@ final class ApprovePayrollRunAction
         }
 
         return DB::transaction(function () use ($run, $actorUserId): PayrollRun {
+            $lock = app(LockPayrollRunAction::class);
+            $locked = $lock->execute($run);
+            $lock->assertUnchanged($run, $locked);
+            $run = $locked;
+            if (! $run->isApprovable()) {
+                throw new DomainException('The payroll status changed. Reload before continuing.');
+            }
+            $actor = User::query()->lockForUpdate()->findOrFail($actorUserId);
+            $actor->setRelation('roles', $actor->roles()->lockForUpdate()->get());
+            if (! $this->policy->approve($actor, $run, true)) {
+                throw new DomainException('Approval requires an authorised approver from this school who did not prepare or submit this payroll.');
+            }
             $run->forceFill([
                 'status' => PayrollRun::STATUS_APPROVED,
                 'approved_at' => now(),

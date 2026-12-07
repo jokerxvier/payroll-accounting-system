@@ -1,9 +1,21 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ChevronRight, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+    CalendarClock,
+    ChevronRight,
+    FileText,
+    Pencil,
+    Plus,
+    Search,
+    Trash2,
+    X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { InvoiceSectionNav } from '@/components/admin/invoice-section-nav';
+import { InvoiceStatusBadge } from '@/components/admin/invoice-status-badge';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -15,9 +27,10 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
+import { Input } from '@/components/ui/input';
 import {
     Select,
     SelectContent,
@@ -33,6 +46,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useTableFilters } from '@/hooks/use-table-filters';
 import {
     create as invoiceCreate,
     destroy as invoiceDestroy,
@@ -54,29 +68,56 @@ export default function InvoiceIndex({
 
     const isSales = filters.type === 'sales';
 
-    /**
-     * Every navigation carries the active type and status. Passing only the
-     * changed key would silently drop the other and drop the operator into a
-     * list they did not ask for.
+    /*
+     * The shared filter hook rather than another hand-rolled navigate().
+     *
+     * It carries every filter on every visit — which is what the local
+     * function did — and adds the debounce a text search needs. `type` always
+     * has a value, so it survives the empty-stripping and keeps selecting
+     * which list you are on.
      */
-    const navigate = (patch: {
-        type?: InvoiceType;
-        status?: string | null;
-        page?: number;
-    }): void => {
+    const {
+        filters: current,
+        apply,
+        applyDebounced,
+    } = useTableFilters(
+        {
+            type: filters.type,
+            search: filters.search ?? '',
+            contact_id: filters.contact_id ? String(filters.contact_id) : '',
+            status: filters.status ?? '',
+            from: filters.from ?? '',
+            to: filters.to ?? '',
+        },
+        invoiceIndex().url,
+    );
+
+    // `contact_id` counts: arriving from the dashboard's Top Outstanding table
+    // narrows the list, and Clear has to be able to widen it back out again.
+    const hasFilters =
+        current.search !== '' ||
+        current.contact_id !== '' ||
+        current.status !== '' ||
+        current.from !== '' ||
+        current.to !== '';
+
+    /** Paging carries the filters but is never merged into them. */
+    const goPage = (page: number): void => {
         const query: Record<string, string | number> = {
-            type: patch.type ?? filters.type,
+            type: current.type,
+            page,
         };
 
-        const status =
-            patch.status === undefined ? filters.status : patch.status;
-
-        if (status) {
-            query.status = status;
-        }
-
-        if (patch.page) {
-            query.page = patch.page;
+        for (const key of [
+            'search',
+            'contact_id',
+            'status',
+            'from',
+            'to',
+        ] as const) {
+            if (current[key]) {
+                query[key] = current[key];
+            }
         }
 
         router.get(invoiceIndex().url, query, {
@@ -111,13 +152,13 @@ export default function InvoiceIndex({
         <>
             <Head title={isSales ? 'Invoices' : 'Bills'} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={isSales ? 'Invoices' : 'Bills'}
                     description={
                         isSales
-                            ? 'Sales invoices issued to customers. A draft carries no number; approving it takes the next serial and posts it to the ledger.'
+                            ? 'Sales invoices issued to customers. A draft is numbered as soon as it is created; approving it posts the receivable and the output VAT to the ledger.'
                             : 'Bills received from suppliers. Approving one posts the payable and the input VAT.'
                     }
                     actions={
@@ -138,13 +179,40 @@ export default function InvoiceIndex({
                     }
                 />
 
+                {isSales && <InvoiceSectionNav active="invoices" />}
+
                 <div className="flex flex-wrap items-center gap-3">
+                    {/*
+                      First in the row because it is the widest net. The others
+                      narrow a list; this one finds a document — by its number,
+                      by the payer, or by the STUDENT, whose name is snapshotted
+                      onto the invoice for exactly this.
+                    */}
+                    <div className="relative w-[18rem]">
+                        <Search className="absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                            type="search"
+                            aria-label="Search invoices"
+                            placeholder="Number, payer or student…"
+                            defaultValue={current.search}
+                            className="pl-8"
+                            onChange={(e) =>
+                                applyDebounced({ search: e.target.value })
+                            }
+                        />
+                    </div>
+
                     <Select
-                        value={filters.type}
+                        value={current.type}
                         onValueChange={(value) =>
-                            navigate({
+                            // Status resets with the direction, as it did
+                            // before — it narrows one list, not both. So does
+                            // contact_id: a payer picked from the receivables
+                            // dashboard has no bearing on purchase bills.
+                            apply({
                                 type: value as InvoiceType,
-                                status: null,
+                                status: '',
+                                contact_id: '',
                             })
                         }
                     >
@@ -161,9 +229,9 @@ export default function InvoiceIndex({
                     </Select>
 
                     <Select
-                        value={filters.status ?? ALL}
+                        value={current.status === '' ? ALL : current.status}
                         onValueChange={(value) =>
-                            navigate({ status: value === ALL ? null : value })
+                            apply({ status: value === ALL ? '' : value })
                         }
                     >
                         <SelectTrigger
@@ -183,6 +251,59 @@ export default function InvoiceIndex({
                             <SelectItem value="voided">Voided</SelectItem>
                         </SelectContent>
                     </Select>
+
+                    {/*
+                      Bounds are inclusive at both ends, and either can stand
+                      alone — "everything since March" is as common a question
+                      as a closed range, so neither picker requires the other.
+                    */}
+                    <div className="flex items-center gap-2">
+                        <DatePicker
+                            id="filter-from"
+                            value={current.from}
+                            onChange={(value) => apply({ from: value })}
+                            placeholder="From"
+                            className="w-[10.5rem]"
+                        />
+                        <span className="text-xs text-muted-foreground">
+                            to
+                        </span>
+                        <DatePicker
+                            id="filter-to"
+                            value={current.to}
+                            onChange={(value) => apply({ to: value })}
+                            placeholder="To"
+                            className="w-[10.5rem]"
+                        />
+                    </div>
+
+                    {/*
+                      Only when something is actually filtered. A permanent
+                      Clear on an unfiltered list is a control that does
+                      nothing, and it reads as though a filter is on.
+                      `type` is deliberately not reset — it selects which list
+                      you are looking at, not how it is narrowed.
+                    */}
+                    {hasFilters && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-muted-foreground"
+                            onClick={() =>
+                                apply({
+                                    search: '',
+                                    contact_id: '',
+                                    status: '',
+                                    from: '',
+                                    to: '',
+                                })
+                            }
+                        >
+                            <X className="mr-1 h-3.5 w-3.5" />
+                            Clear filters
+                        </Button>
+                    )}
 
                     <span className="text-xs text-muted-foreground tabular-nums">
                         {invoices.total}{' '}
@@ -247,6 +368,14 @@ export default function InvoiceIndex({
                                             <TableHead className="text-right text-xs tracking-wide text-muted-foreground uppercase">
                                                 Balance
                                             </TableHead>
+                                            <TableHead className="text-right">
+                                                Cash paid
+                                            </TableHead>
+                                            {isSales && (
+                                                <TableHead className="text-right">
+                                                    Credit applied
+                                                </TableHead>
+                                            )}
                                             <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">
                                                 Status
                                             </TableHead>
@@ -260,6 +389,15 @@ export default function InvoiceIndex({
                                             <TableRow key={row.id}>
                                                 <TableCell className="font-mono text-xs">
                                                     {row.number ?? '—'}
+                                                    {row.is_recurring ? (
+                                                        <span
+                                                            className="mt-0.5 flex items-center gap-1 font-sans text-[10px] text-muted-foreground"
+                                                            title="Raised overnight by a recurring schedule"
+                                                        >
+                                                            <CalendarClock className="h-3 w-3" />
+                                                            Recurring
+                                                        </span>
+                                                    ) : null}
                                                 </TableCell>
                                                 <TableCell className="max-w-[16rem]">
                                                     <span className="line-clamp-1">
@@ -289,6 +427,24 @@ export default function InvoiceIndex({
                                                         }
                                                     />
                                                 </TableCell>
+                                                <TableCell className="text-right">
+                                                    <Money
+                                                        amount={
+                                                            row.amount_paid_centavos /
+                                                            100
+                                                        }
+                                                    />
+                                                </TableCell>
+                                                {isSales && (
+                                                    <TableCell className="text-right">
+                                                        <Money
+                                                            amount={
+                                                                (row.amount_credited_centavos ??
+                                                                    0) / 100
+                                                            }
+                                                        />
+                                                    </TableCell>
+                                                )}
                                                 <TableCell>
                                                     <InvoiceStatusBadge
                                                         status={row.status}
@@ -317,9 +473,7 @@ export default function InvoiceIndex({
                             variant="outline"
                             size="sm"
                             disabled={invoices.current_page === 1}
-                            onClick={() =>
-                                navigate({ page: invoices.current_page - 1 })
-                            }
+                            onClick={() => goPage(invoices.current_page - 1)}
                         >
                             Previous
                         </Button>
@@ -332,15 +486,13 @@ export default function InvoiceIndex({
                             disabled={
                                 invoices.current_page === invoices.last_page
                             }
-                            onClick={() =>
-                                navigate({ page: invoices.current_page + 1 })
-                            }
+                            onClick={() => goPage(invoices.current_page + 1)}
                         >
                             Next
                         </Button>
                     </div>
                 ) : null}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}
@@ -443,34 +595,6 @@ function RowActions({
             </Button>
         </div>
     );
-}
-
-export function InvoiceStatusBadge({
-    status,
-}: {
-    status: InvoiceRow['status'];
-}) {
-    if (status === 'paid') {
-        return (
-            <Badge className="bg-success/15 text-success hover:bg-success/15">
-                Paid
-            </Badge>
-        );
-    }
-
-    if (status === 'partially_paid') {
-        return <Badge variant="outline">Partially paid</Badge>;
-    }
-
-    if (status === 'voided') {
-        return <Badge variant="secondary">Voided</Badge>;
-    }
-
-    if (status === 'draft') {
-        return <Badge variant="outline">Draft</Badge>;
-    }
-
-    return <Badge variant="outline">Approved</Badge>;
 }
 
 InvoiceIndex.layout = {

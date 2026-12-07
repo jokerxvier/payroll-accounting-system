@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { AllowanceForm } from '@/components/admin/allowance-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { index as allowancesIndex } from '@/routes/admin/allowances';
@@ -15,7 +16,7 @@ export default function AllowancesEdit({ allowance }: Props) {
         <>
             <Head title={`Edit ${allowance.code}`} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ADMIN"
                     title={`Edit '${allowance.code}'`}
@@ -31,7 +32,7 @@ export default function AllowancesEdit({ allowance }: Props) {
                 />
 
                 <AllowanceForm mode={{ kind: 'edit', allowance }} />
-            </div>
+            </PageContainer>
         </>
     );
 }

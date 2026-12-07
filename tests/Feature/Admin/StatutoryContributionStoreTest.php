@@ -17,7 +17,7 @@ uses(RefreshDatabase::class);
  * POST /admin/contribution-tables
  *
  * Pinned behaviors:
- *  - Auth + role gates: only super-admin may store.
+ *  - Auth + role gates: only platform-admin may store.
  *  - Pure-insert path: when no row exists for the code, the new row is
  *    inserted with effective_to=null (no supersession needed).
  *  - Supersede path: when an open-ended row exists, it must be closed off
@@ -34,7 +34,7 @@ uses(RefreshDatabase::class);
 
 function storeAuthAs(string $payrollRole): User
 {
-    $user = User::factory()->create();
+    $user = User::factory()->withoutLmsMirror()->create()->refresh();
     $user->syncRoles([$payrollRole]);
 
     return $user;
@@ -98,20 +98,20 @@ it('redirects unauthenticated users to the login screen on store', function () {
         ->assertRedirect('/login');
 });
 
-it('allows the payroll-officer role on store', function () {
+it('forbids the payroll-officer role on store', function () {
     $user = storeAuthAs('payroll-officer');
 
     $this->actingAs($user)
         ->post('/admin/contribution-tables', validBirPayload())
-        ->assertRedirect('/admin/contribution-tables');
+        ->assertForbidden();
 });
 
-it('allows the hr role on store', function () {
+it('forbids the hr role on store', function () {
     $user = storeAuthAs('hr');
 
     $this->actingAs($user)
         ->post('/admin/contribution-tables', validBirPayload())
-        ->assertRedirect('/admin/contribution-tables');
+        ->assertForbidden();
 });
 
 it('forbids the auditor role on store', function () {
@@ -131,7 +131,7 @@ it('forbids the employee role on store', function () {
 });
 
 it('inserts a new row when no prior version exists for the code', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     expect(StatutoryContribution::query()->count())->toBe(0);
 
@@ -150,7 +150,7 @@ it('inserts a new row when no prior version exists for the code', function () {
 });
 
 it('supersedes the prior open-ended row when storing a new version', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $existing = StatutoryContribution::factory()->sss()->create([
         'effective_from' => '2024-01-01',
@@ -180,7 +180,7 @@ it('supersedes the prior open-ended row when storing a new version', function ()
 });
 
 it('rejects an effective_from equal to the latest existing version', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     StatutoryContribution::factory()->sss()->create([
         'effective_from' => '2025-01-01',
@@ -196,7 +196,7 @@ it('rejects an effective_from equal to the latest existing version', function ()
 });
 
 it('rejects an effective_from earlier than the latest existing version', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     StatutoryContribution::factory()->sss()->create([
         'effective_from' => '2025-01-01',
@@ -212,7 +212,7 @@ it('rejects an effective_from earlier than the latest existing version', functio
 });
 
 it('persists a custom contribution code that is not in the recommended list', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     expect(StatutoryContribution::query()->count())->toBe(0);
 
@@ -245,7 +245,7 @@ it('persists a custom contribution code that is not in the recommended list', fu
 });
 
 it('rejects malformed contribution codes', function (string $badCode): void {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $payload = validFlatPercentageBpPayload();
     $payload['contribution_code'] = $badCode;
@@ -270,7 +270,7 @@ it('rejects malformed contribution codes', function (string $badCode): void {
 ]);
 
 it('rejects an unknown algorithm', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $payload = validBirPayload();
     $payload['algorithm'] = 'something_made_up';
@@ -282,7 +282,7 @@ it('rejects an unknown algorithm', function () {
 });
 
 it('rejects bracket_table rules with an empty period_types', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $payload = validBirPayload();
     $payload['rules'] = ['period_types' => []];
@@ -294,7 +294,7 @@ it('rejects bracket_table rules with an empty period_types', function () {
 });
 
 it('rejects salary_band rules with an empty bands array', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $payload = validSssPayload();
     $payload['rules'] = ['bands' => []];
@@ -306,7 +306,7 @@ it('rejects salary_band rules with an empty bands array', function () {
 });
 
 it('rejects percentage_with_cap rules with floor > ceiling', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $this->actingAs($user)
         ->from('/admin/contribution-tables/create')
@@ -326,7 +326,7 @@ it('rejects percentage_with_cap rules with floor > ceiling', function () {
 });
 
 it('rejects tiered_percentage rules with threshold > max_msc', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $this->actingAs($user)
         ->from('/admin/contribution-tables/create')
@@ -346,7 +346,7 @@ it('rejects tiered_percentage rules with threshold > max_msc', function () {
 });
 
 it('writes one created audit row when the first version of a code is inserted', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $this->actingAs($user)
         ->from('/admin/contribution-tables/create')
@@ -366,7 +366,7 @@ it('writes one created audit row when the first version of a code is inserted', 
 });
 
 it('writes both created and updated audit rows on supersession', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $existing = StatutoryContribution::factory()->sss()->create([
         'effective_from' => '2024-01-01',
@@ -427,7 +427,7 @@ it('writes both created and updated audit rows on supersession', function () {
 });
 
 it('does not mutate any LMS-owned table when storing a new version', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $usersCount = (int) DB::connection('lms')->table('users')->count();
     $staffsCount = (int) DB::connection('lms')->table('sm_staffs')->count();
@@ -481,7 +481,7 @@ function validFlatPercentageBpPayload(string $effectiveFrom = '2026-01-01'): arr
 }
 
 it('persists a flat_percentage row with the canonical bp + centavos rules shape', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     expect(StatutoryContribution::query()->count())->toBe(0);
 
@@ -507,7 +507,7 @@ it('persists a flat_percentage row with the canonical bp + centavos rules shape'
 });
 
 it('normalises a decimal-percent flat_percentage payload into the canonical bp shape', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $this->actingAs($user)
         ->from('/admin/contribution-tables/create')
@@ -542,7 +542,7 @@ it('normalises a decimal-percent flat_percentage payload into the canonical bp s
 });
 
 it('round-trips through the resolver: a stored flat_percentage row computes the configured rate', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     // Store a 1.5% city tax, 100% employee, no cap.
     $this->actingAs($user)
@@ -570,7 +570,7 @@ it('round-trips through the resolver: a stored flat_percentage row computes the 
 });
 
 it('rejects a flat_percentage payload whose share split does not sum to 10000 bp', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $payload = validFlatPercentageBpPayload();
     $payload['rules']['employee_share_bp'] = 6_000;
@@ -585,7 +585,7 @@ it('rejects a flat_percentage payload whose share split does not sum to 10000 bp
 });
 
 it('rejects a flat_percentage payload with rate_bp above 10000', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $payload = validFlatPercentageBpPayload();
     $payload['rules']['rate_bp'] = 20_000;
@@ -599,7 +599,7 @@ it('rejects a flat_percentage payload with rate_bp above 10000', function () {
 });
 
 it('rejects a flat_percentage payload with an unknown applies_to value', function () {
-    $user = storeAuthAs('super-admin');
+    $user = storeAuthAs('platform-admin');
 
     $payload = validFlatPercentageBpPayload();
     $payload['applies_to'] = 'something_else';

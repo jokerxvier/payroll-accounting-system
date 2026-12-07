@@ -2,6 +2,7 @@ import { Head, router } from '@inertiajs/react';
 import { FileSearch, X } from 'lucide-react';
 import { useState } from 'react';
 import { ReportExportMenu } from '@/components/admin/report-export-menu';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -209,7 +210,7 @@ export default function AuditLogIndex({
         <>
             <Head title="Audit log" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="AUDIT"
                     title="Audit log"
@@ -466,7 +467,7 @@ export default function AuditLogIndex({
                         ) : null}
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
 
             <Sheet
                 open={selected !== null}

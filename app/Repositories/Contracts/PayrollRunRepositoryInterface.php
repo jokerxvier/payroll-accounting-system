@@ -16,6 +16,8 @@ use Illuminate\Support\Collection;
  */
 interface PayrollRunRepositoryInterface
 {
+    public function wasPreparedBy(PayrollRun $run, int $userId, bool $lock = false): bool;
+
     /**
      * The most recent non-voided run, with its pay period eager-loaded for
      * label rendering. Returns null when no run has been generated yet.

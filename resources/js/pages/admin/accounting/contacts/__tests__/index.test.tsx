@@ -93,6 +93,20 @@ function renderIndex(
 }
 
 describe('ContactsIndex', () => {
+    it('opens contact details and preserves the filtered list', () => {
+        renderIndex(paginator([row()], { current_page: 2, last_page: 2 }), {
+            search: 'acme',
+            role: 'customer',
+        });
+        const href = screen
+            .getByRole('link', { name: 'Acme Trading' })
+            .getAttribute('href');
+        const url = new URL(href ?? '', 'https://example.test');
+        expect(url.pathname).toBe('/admin/contacts/1');
+        expect(url.searchParams.get('return_to')).toBe(
+            '/admin/contacts?search=acme&role=customer&page=2',
+        );
+    });
     it('shows a contact with its role', () => {
         renderIndex(paginator([row()]));
 
@@ -127,6 +141,35 @@ describe('ContactsIndex', () => {
         expect(
             screen.queryByLabelText(/^Delete contact/),
         ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('link', {
+                name: 'Customer statement for Acme Trading',
+            }),
+        ).toHaveAttribute(
+            'href',
+            '/admin/reports/contact-statements?contact_id=1&type=customer',
+        );
+    });
+
+    it('provides separate statement links for a contact with both roles', () => {
+        renderIndex(paginator([row({ is_supplier: true })]));
+
+        expect(
+            screen.getByRole('link', {
+                name: 'Customer statement for Acme Trading',
+            }),
+        ).toHaveAttribute(
+            'href',
+            '/admin/reports/contact-statements?contact_id=1&type=customer',
+        );
+        expect(
+            screen.getByRole('link', {
+                name: 'Supplier statement for Acme Trading',
+            }),
+        ).toHaveAttribute(
+            'href',
+            '/admin/reports/contact-statements?contact_id=1&type=supplier',
+        );
     });
 
     it('confirms before deleting', () => {

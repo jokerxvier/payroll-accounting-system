@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { AccountingPeriodForm } from '@/components/admin/accounting-period-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,7 +14,7 @@ export default function AccountingPeriodsCreate() {
         <>
             <Head title="New accounting period" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="New accounting period"
@@ -29,7 +30,7 @@ export default function AccountingPeriodsCreate() {
                 />
 
                 <AccountingPeriodForm mode={{ kind: 'create' }} />
-            </div>
+            </PageContainer>
         </>
     );
 }
