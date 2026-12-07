@@ -115,4 +115,18 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Test Inbox Redirect
+    |--------------------------------------------------------------------------
+    |
+    | When set outside production, every outgoing email is delivered to this
+    | one address instead of its real recipients. UAT uses it so testers
+    | working on a school's real data cannot email real parents or staff.
+    | See App\Listeners\RedirectMailToTestInbox.
+    |
+    */
+
+    'always_to' => env('MAIL_ALWAYS_TO'),
+
 ];
