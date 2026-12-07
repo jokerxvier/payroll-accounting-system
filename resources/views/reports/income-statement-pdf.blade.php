@@ -4,11 +4,14 @@
      IncomeStatementExport. The number of amount columns follows the
      comparison: one, two and their variance, or a column a month.
 
-     Figures go through Centavos::formatted(), which never divides; a
+     Figures use integer currency formatting; a
      negative is in brackets, as on the Balance Sheet. --}}
 @php
     /** @var \App\Services\Accounting\Reports\IncomeStatement $statement */
     use App\Support\Centavos;
+    $statementMoney = static fn (int $amount): string => $amount < 0
+        ? '('.\App\Support\CurrencyFormatter::format(abs($amount)).')'
+        : \App\Support\CurrencyFormatter::format($amount);
 
     $columns = $statement->columns->columns;
     $hasVariance = $statement->columns->hasVariance;
@@ -26,13 +29,14 @@
     @include('reports.partials.statement-pdf-styles')
 </head>
 <body>
+<p>Currency: {{ \App\Support\CurrencyFormatter::code() }}</p>
 <div class="doc">
     <p class="eyebrow">Financial report</p>
     <h1>Income statement</h1>
     <div class="meta">
         <div>{{ $primary->from->format('j M Y') }} &ndash; {{ $primary->to->format('j M Y') }}</div>
         <div>Generated: {{ $generatedAt->toDayDateTimeString() }}</div>
-        <div>Posted journal entries only. Amounts in Philippine pesos.</div>
+        <div>Posted journal entries only. Amounts in {{ \App\Support\CurrencyFormatter::code() }}.</div>
     </div>
 
     @foreach ($statement->columns->notices as $notice)
@@ -62,10 +66,10 @@
                     <td class="code">{{ $line->code }}</td>
                     <td class="name">{{ $line->name }}@if (! $line->isActive) (inactive)@endif</td>
                     @foreach ($line->amountsCentavos as $amount)
-                        <td class="amount">{{ $amount === 0 && $line->kind === 'account' ? '' : Centavos::formatted($amount) }}</td>
+                        <td class="amount">{{ $amount === 0 && $line->kind === 'account' ? '' : $statementMoney($amount) }}</td>
                     @endforeach
                     @if ($hasVariance)
-                        <td class="amount">{{ $line->varianceCentavos === null ? '' : Centavos::formatted($line->varianceCentavos) }}</td>
+                        <td class="amount">{{ $line->varianceCentavos === null ? '' : $statementMoney($line->varianceCentavos) }}</td>
                         <td class="amount">{{ Centavos::percentFromBasisPoints($line->varianceBasisPoints) }}</td>
                     @endif
                 </tr>

@@ -6,6 +6,7 @@ namespace App\Policies\Pas;
 
 use App\Models\Pas\Invoice;
 use App\Models\User;
+use App\Services\Accounting\InvoiceReissueRules;
 
 /**
  * Authorization for invoices and bills.
@@ -68,7 +69,14 @@ final class InvoicePolicy
     public function delete(User $user, Invoice $invoice): bool
     {
         return $user->hasAnyRole(AccountingRoles::MANAGE)
-            && $invoice->isMutable();
+            && $invoice->isMutable()
+            && $invoice->replaces_invoice_id === null;
+    }
+
+    public function reissue(User $user, Invoice $invoice): bool
+    {
+        return $this->create($user) && $this->void($user, $invoice)
+            && app(InvoiceReissueRules::class)->refusal($invoice) === null;
     }
 
     /**

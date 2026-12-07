@@ -6,6 +6,7 @@ namespace App\Actions\Payroll;
 
 use App\Models\Pas\PayrollRun;
 use App\Services\Accounting\LedgerPostingService;
+use App\Services\Documents\PayslipDocument;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -34,26 +35,30 @@ final class PostPayrollRunAction
 {
     public function __construct(
         private readonly LedgerPostingService $ledger,
+        private readonly PayslipDocument $documents,
     ) {}
 
     public function execute(PayrollRun $run, int $actorUserId): PayrollRun
     {
-        // DEMO: approval is bypassed, so `computed` runs post directly
-        // alongside the usual `approved`. Drop STATUS_COMPUTED to restore
-        // the maker-checker flow (mirror the change in PayrollRun::isPostable).
-        if (! in_array($run->status, [PayrollRun::STATUS_COMPUTED, PayrollRun::STATUS_APPROVED], true)) {
-            throw new DomainException(sprintf(
-                'Cannot post a payroll run from status [%s]. Expected [computed] or [approved].',
-                $run->status,
-            ));
+        if (! $run->isPostable()) {
+            throw new DomainException('Only approved payroll with a current calculation can be posted.');
         }
 
         $posted = DB::transaction(function () use ($run, $actorUserId): PayrollRun {
+            $lock = app(LockPayrollRunAction::class);
+            $locked = $lock->execute($run);
+            $lock->assertUnchanged($run, $locked);
+            $run = $locked;
+            if (! $run->isPostable()) {
+                throw new DomainException('The payroll run is no longer available for posting.');
+            }
             $run->forceFill([
                 'status' => PayrollRun::STATUS_POSTED,
                 'posted_at' => now(),
                 'posted_by_user_id' => $actorUserId,
             ])->save();
+
+            $this->documents->captureRun($run);
 
             return $run->fresh();
         });

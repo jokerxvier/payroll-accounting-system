@@ -6,9 +6,13 @@ namespace App\Exports;
 
 use App\Services\Accounting\Reports\TrialBalance;
 use App\Services\Accounting\Reports\TrialBalanceRow;
+use App\Support\Centavos;
+use App\Support\CurrencyFormatter;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithProperties;
+use Maatwebsite\Excel\Concerns\WithTitle;
 
 /**
  * Phase 5 Slice 8a — Trial Balance as xlsx or csv.
@@ -21,7 +25,7 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
  * SUM(): the whole value of a trial balance is the two columns agreeing, and
  * a file that omits the proof is missing the report's only conclusion.
  */
-final class TrialBalanceExport implements FromCollection, WithHeadings
+final class TrialBalanceExport implements FromCollection, WithHeadings, WithProperties, WithTitle
 {
     public function __construct(private readonly TrialBalance $trialBalance) {}
 
@@ -32,12 +36,12 @@ final class TrialBalanceExport implements FromCollection, WithHeadings
             'Code',
             'Account',
             'Type',
-            'Opening Dr',
-            'Opening Cr',
-            'Period Dr',
-            'Period Cr',
-            'Closing Dr',
-            'Closing Cr',
+            'Opening Dr ('.CurrencyFormatter::code().')',
+            'Opening Cr ('.CurrencyFormatter::code().')',
+            'Period Dr ('.CurrencyFormatter::code().')',
+            'Period Cr ('.CurrencyFormatter::code().')',
+            'Closing Dr ('.CurrencyFormatter::code().')',
+            'Closing Cr ('.CurrencyFormatter::code().')',
         ];
     }
 
@@ -74,6 +78,17 @@ final class TrialBalanceExport implements FromCollection, WithHeadings
 
     private static function pesos(int $centavos): string
     {
-        return number_format($centavos / 100, 2, '.', '');
+        return Centavos::decimal($centavos);
+    }
+
+    /** @return array<string, string> */
+    public function properties(): array
+    {
+        return ['description' => 'Currency: '.CurrencyFormatter::code().'. Amounts are in major currency units.'];
+    }
+
+    public function title(): string
+    {
+        return 'Amounts ('.CurrencyFormatter::code().')';
     }
 }

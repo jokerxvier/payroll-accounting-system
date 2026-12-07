@@ -46,6 +46,10 @@ final class StripeGateway implements PaymentGateway
         Money $amount,
         CheckoutUrls $urls,
     ): CheckoutSession {
+        if ($invoice->currency !== 'PHP' || $amount->currency() !== 'PHP' || $setting->school_id !== $invoice->school_id) {
+            throw new RuntimeException('Online checkout currently supports matching PHP invoices only. Record other currencies through manual payments.');
+        }
+
         $response = Http::withToken((string) $setting->secret_key)
             ->asForm()
             ->acceptJson()
@@ -163,7 +167,12 @@ final class StripeGateway implements PaymentGateway
             ?? data_get($payload, 'data.object.charges.data.0.balance_transaction.fee')
             ?? 0;
 
+        $settlementCurrency = data_get($object, 'balance_transaction.currency')
+            ?? data_get($object, 'charges.data.0.balance_transaction.currency');
+
         return new GatewayEvent(
+            feeCurrency: is_string($settlementCurrency) ? strtoupper($settlementCurrency) : null,
+            currency: is_string(data_get($payload, 'data.object.currency')) ? strtoupper(data_get($payload, 'data.object.currency')) : null,
             eventId: $eventId,
             type: $type,
             invoiceId: is_numeric($invoiceId) ? (int) $invoiceId : null,

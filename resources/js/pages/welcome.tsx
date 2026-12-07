@@ -1,7 +1,8 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import AppLogoIcon from '@/components/app-logo-icon';
 import { Button } from '@/components/ui/button';
-import { dashboard, login } from '@/routes';
+import { login } from '@/routes';
+import { index as workspaceIndex } from '@/routes/workspaces';
 
 export default function Welcome() {
     const { auth } = usePage().props;
@@ -22,7 +23,9 @@ export default function Welcome() {
                     <nav className="flex items-center gap-2">
                         {auth.user ? (
                             <Button asChild>
-                                <Link href={dashboard()}>Dashboard</Link>
+                                <Link href={workspaceIndex()}>
+                                    Open workspace
+                                </Link>
                             </Button>
                         ) : (
                             <Button asChild variant="ghost">

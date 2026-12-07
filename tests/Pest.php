@@ -141,7 +141,7 @@ function useLmsSqliteMirror(): void
         'lms_db_port' => 3306,
         'lms_db_database' => ':memory:',
         'lms_db_username' => 'root',
-        'lms_db_password' => '',
+        'lms_db_password' => encrypt(''),
         'lms_db_charset' => 'utf8mb4',
     ]);
 
@@ -216,3 +216,9 @@ function authPerfAs(string $payrollRole): User
 
     return $user;
 }
+
+// Database-backed unit tests need the same explicit organisation boundary as feature tests.
+pest()->beforeEach(function (): void {
+    $this->seed(SchoolSeeder::class);
+    School::query()->where('slug', 'default')->firstOrFail()->makeCurrent();
+})->in('Unit/Actions/Payroll/ApplyAllowancesTest.php', 'Unit/Actions/Payroll/ApplyEmployeeDeductionsTest.php', 'Unit/Actions/Payroll/ApplyEmployeeLoansTest.php', 'Unit/Actions/Payroll/ApplyPayrollAdjustmentsTest.php', 'Unit/Models/Pas');

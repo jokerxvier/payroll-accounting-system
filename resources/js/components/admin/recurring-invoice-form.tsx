@@ -21,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
+    SelectGroup,
     SelectItem,
     SelectTrigger,
     SelectValue,
@@ -88,6 +89,7 @@ interface FormShape {
     notes: string;
     terms: string;
     frequency: RecurringFrequency;
+    interval_months: string;
     day_of_month: number;
     starts_on: string;
     ends_on: string;
@@ -125,6 +127,7 @@ function buildDefaults(mode: Mode): FormShape {
         notes: s.notes ?? '',
         terms: s.terms ?? '',
         frequency: s.frequency,
+        interval_months: String(s.interval_months ?? 1),
         day_of_month: s.day_of_month,
         starts_on: s.starts_on,
         ends_on: s.ends_on ?? '',
@@ -297,6 +300,9 @@ export function RecurringInvoiceForm({
                         A draft is raised overnight on the chosen day. Short
                         months are clamped to their last day, and the schedule
                         returns to the chosen day after.
+                        {mode.schedule.cadence_locked
+                            ? ' This schedule has already covered a billing period. To change its cadence, pause it and create a new schedule.'
+                            : ''}
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -304,6 +310,7 @@ export function RecurringInvoiceForm({
                         <Label htmlFor="frequency">Every</Label>
                         <Select
                             value={form.data.frequency}
+                            disabled={mode.schedule.cadence_locked}
                             onValueChange={(value) =>
                                 form.setData(
                                     'frequency',
@@ -315,24 +322,52 @@ export function RecurringInvoiceForm({
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                {(
-                                    Object.keys(
-                                        RECURRING_FREQUENCY_LABELS,
-                                    ) as RecurringFrequency[]
-                                ).map((value) => (
-                                    <SelectItem key={value} value={value}>
-                                        {RECURRING_FREQUENCY_LABELS[value]}
-                                    </SelectItem>
-                                ))}
+                                <SelectGroup>
+                                    {(
+                                        Object.keys(
+                                            RECURRING_FREQUENCY_LABELS,
+                                        ) as RecurringFrequency[]
+                                    ).map((value) => (
+                                        <SelectItem key={value} value={value}>
+                                            {RECURRING_FREQUENCY_LABELS[value]}
+                                        </SelectItem>
+                                    ))}
+                                </SelectGroup>
                             </SelectContent>
                         </Select>
                         <InputError message={form.errors.frequency} />
                     </div>
 
+                    {form.data.frequency === 'custom' ? (
+                        <div className="space-y-2">
+                            <Label htmlFor="interval_months">
+                                Number of months
+                            </Label>
+                            <Input
+                                id="interval_months"
+                                type="number"
+                                min={1}
+                                max={120}
+                                step={1}
+                                value={form.data.interval_months}
+                                disabled={mode.schedule.cadence_locked}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'interval_months',
+                                        event.target.value,
+                                    )
+                                }
+                                aria-invalid={!!form.errors.interval_months}
+                            />
+                            <InputError message={form.errors.interval_months} />
+                        </div>
+                    ) : null}
+
                     <div className="space-y-2">
                         <Label htmlFor="day_of_month">On day</Label>
                         <Input
                             id="day_of_month"
+                            disabled={mode.schedule.cadence_locked}
                             inputMode="numeric"
                             value={String(form.data.day_of_month)}
                             onChange={(e) =>
@@ -352,6 +387,7 @@ export function RecurringInvoiceForm({
                         <Label htmlFor="starts_on">First invoice</Label>
                         <DatePicker
                             id="starts_on"
+                            disabled={mode.schedule.cadence_locked}
                             value={form.data.starts_on}
                             onChange={(value) =>
                                 form.setData('starts_on', value)

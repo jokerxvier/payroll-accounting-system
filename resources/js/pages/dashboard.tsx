@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useMemo } from 'react';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { PayrollRunStatusBadge } from '@/components/payroll-run-status-badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -205,7 +206,7 @@ export default function Dashboard({
     return (
         <>
             <Head title="Dashboard" />
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="OVERVIEW"
                     title="Dashboard"
@@ -537,7 +538,7 @@ export default function Dashboard({
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
         </>
     );
 }

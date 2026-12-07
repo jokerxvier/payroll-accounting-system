@@ -103,6 +103,25 @@ it('never bills the same period twice, however often it runs', function () {
         ->and(RecurringInvoicePeriod::query()->count())->toBe(1);
 });
 
+it('catches up new cadences as drafts once per period including retries and deleted invoices', function (string $frequency, ?int $interval, array $expected): void {
+    $schedule = recurringSchedule([
+        'frequency' => $frequency, 'interval_months' => $interval,
+        'starts_on' => '2027-08-31', 'next_run_on' => '2027-08-31', 'day_of_month' => 31,
+        'ends_on' => '2028-08-31',
+    ]);
+    generateOn('2028-08-31');
+    expect(Invoice::query()->orderBy('issue_date')->get()->map(fn (Invoice $invoice) => $invoice->issue_date->toDateString())->all())->toBe($expected)
+        ->and(Invoice::query()->where('status', '!=', 'draft')->count())->toBe(0)
+        ->and(JournalEntry::query()->count())->toBe(0);
+    Invoice::query()->firstOrFail()->delete();
+    generateOn('2028-08-31');
+    expect($schedule->periods()->count())->toBe(count($expected))
+        ->and(Invoice::query()->count())->toBe(count($expected) - 1);
+})->with([
+    ['semiannually', null, ['2027-08-31', '2028-02-29', '2028-08-31']],
+    ['custom', 5, ['2027-08-31', '2028-01-31', '2028-06-30']],
+]);
+
 it('bills the next period once it comes round', function () {
     recurringSchedule();
 

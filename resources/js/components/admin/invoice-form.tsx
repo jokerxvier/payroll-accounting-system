@@ -10,6 +10,8 @@ import {
 } from 'react';
 import type { FormEvent, Ref } from 'react';
 import { toast } from 'sonner';
+import { BillAttachmentList } from '@/components/admin/bill-attachment-list';
+import { BillAttachmentPicker } from '@/components/admin/bill-attachment-picker';
 import { ContactEditSheet } from '@/components/admin/contact-edit-sheet';
 import { CounterpartyPicker } from '@/components/admin/counterparty-picker';
 import InputError from '@/components/input-error';
@@ -29,6 +31,7 @@ import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
+    SelectGroup,
     SelectItem,
     SelectTrigger,
     SelectValue,
@@ -50,9 +53,12 @@ import {
 import { index as contactsIndex } from '@/routes/admin/contacts';
 import {
     index as invoiceIndex,
+    show as invoiceShow,
     store as invoiceStore,
     update as invoiceUpdate,
 } from '@/routes/admin/invoices';
+import { store as invoiceReissueStore } from '@/routes/admin/invoices/reissue';
+import { index as recurringInvoiceIndex } from '@/routes/admin/recurring-invoices';
 import type {
     InvoiceAccountOption,
     InvoiceContactOption,
@@ -81,8 +87,14 @@ import { RECURRING_FREQUENCY_LABELS } from '@/types';
  */
 
 type Mode =
-    | { kind: 'create'; type: InvoiceType }
-    | { kind: 'edit'; invoice: InvoiceEditable };
+    | { kind: 'create'; type: InvoiceType; recurring?: false }
+    | { kind: 'create'; type: 'sales'; recurring: true }
+    | { kind: 'edit'; invoice: InvoiceEditable }
+    | {
+          kind: 'reissue';
+          invoice: InvoiceEditable;
+          defaultReversalDate: string;
+      };
 
 /**
  * What the create page can ask of the form.
@@ -115,12 +127,16 @@ interface FormShape {
     /** Whether this invoice also sets up a schedule. Create + sales only. */
     repeat: boolean;
     recurrence: RecurrenceDraft;
+    reason: string;
+    reversal_date: string;
+    attachments: File[];
     [key: string]:
         | string
         | number
         | boolean
         | null
         | InvoiceLineDraft[]
+        | File[]
         | RecurrenceDraft;
 }
 
@@ -134,6 +150,7 @@ interface FormShape {
  */
 interface RecurrenceDraft {
     frequency: RecurringFrequency;
+    interval_months: string;
     name: string;
     ends_on: string;
 }
@@ -255,12 +272,12 @@ function today(): string {
     return format(new Date(), 'yyyy-MM-dd');
 }
 
-function buildDefaults(mode: Mode): FormShape {
+function buildDefaults(mode: Mode, initialContactId: number | null): FormShape {
     if (mode.kind === 'create') {
         return {
             type: mode.type,
             lms_student_id: null,
-            contact_id: null,
+            contact_id: initialContactId,
             reference: '',
             issue_date: today(),
             due_date: '',
@@ -268,8 +285,11 @@ function buildDefaults(mode: Mode): FormShape {
             notes: '',
             terms: '',
             lines: [emptyLine()],
-            repeat: false,
+            repeat: mode.recurring === true,
             recurrence: emptyRecurrence(),
+            reason: '',
+            reversal_date: '',
+            attachments: [],
         };
     }
 
@@ -291,16 +311,28 @@ function buildDefaults(mode: Mode): FormShape {
         // server refuses the field here anyway.
         repeat: false,
         recurrence: emptyRecurrence(),
+        reason: '',
+        reversal_date: mode.kind === 'reissue' ? mode.defaultReversalDate : '',
+        attachments: [],
     };
 }
 
 function emptyRecurrence(): RecurrenceDraft {
-    return { frequency: 'monthly', name: '', ends_on: '' };
+    return {
+        frequency: 'monthly',
+        interval_months: '1',
+        name: '',
+        ends_on: '',
+    };
 }
 
-const MONTHS_PER_FREQUENCY: Record<RecurringFrequency, number> = {
+const MONTHS_PER_FREQUENCY: Record<
+    Exclude<RecurringFrequency, 'custom'>,
+    number
+> = {
     monthly: 1,
     quarterly: 3,
+    semiannually: 6,
     annually: 12,
 };
 
@@ -397,6 +429,7 @@ function bucketFor(rate: InvoiceTaxRateOption | undefined): string {
 
 export function InvoiceForm({
     mode,
+    initialContactId = null,
     ref,
     contactOptions,
     accountOptions,
@@ -405,12 +438,21 @@ export function InvoiceForm({
     canCreateContact = false,
     receivableAccountOptions = [],
     payableAccountOptions = [],
+    attachment_limits: attachmentLimits,
 }: InvoiceFormProps) {
-    const form = useForm<FormShape>(buildDefaults(mode));
+    const form = useForm<FormShape>(buildDefaults(mode, initialContactId));
     const isEdit = mode.kind === 'edit';
+    const isReissue = mode.kind === 'reissue';
+    const isRecurring = mode.kind === 'create' && mode.recurring === true;
     const isSales = form.data.type === 'sales';
     const counterpartyNoun = isSales ? 'customer' : 'supplier';
     const hasNoContacts = contactOptions.length === 0;
+    const existingAttachments =
+        mode.kind === 'edit' ? (mode.invoice.attachments ?? []) : [];
+    const canUploadAttachments =
+        !isSales &&
+        (mode.kind !== 'edit' ||
+            mode.invoice.can?.upload_attachments !== false);
 
     const selectedContact =
         contactOptions.find((c) => c.id === form.data.contact_id) ?? null;
@@ -684,30 +726,73 @@ export function InvoiceForm({
     const handleSubmit = (event: FormEvent): void => {
         event.preventDefault();
 
+        if (isReissue && form.data.reason.trim() === '') {
+            form.setError(
+                'reason',
+                'Enter a reason for reissuing this invoice.',
+            );
+
+            return;
+        }
+
+        if (isReissue && form.data.reversal_date === '') {
+            form.setError('reversal_date', 'Choose a void date.');
+
+            return;
+        }
+
         const options = {
             onError: () => {
                 toast.error('Check the highlighted fields and try again.');
             },
+            onSuccess: () => {
+                if (form.data.attachments.length > 0) {
+                    form.setData('attachments', []);
+                }
+            },
         };
 
-        if (isEdit) {
+        if (mode.kind === 'reissue') {
+            form.transform((data) => ({
+                ...data,
+                reason: data.reason.trim(),
+                repeat: false,
+                recurrence: null,
+            }));
+            form.post(
+                invoiceReissueStore({ invoice: mode.invoice.id }).url,
+                options,
+            );
+
+            return;
+        }
+
+        if (mode.kind === 'edit') {
+            if (!isSales && form.data.attachments.length > 0) {
+                form.transform((data) => ({ ...data, _method: 'put' }));
+                form.post(invoiceUpdate({ invoice: mode.invoice.id }).url, {
+                    ...options,
+                    forceFormData: true,
+                    onFinish: () => form.transform((data) => data),
+                });
+
+                return;
+            }
+
             form.put(invoiceUpdate({ invoice: mode.invoice.id }).url, options);
 
             return;
         }
 
-        form.post(invoiceStore().url, options);
+        form.post(invoiceStore().url, {
+            ...options,
+            ...(form.data.attachments.length > 0
+                ? { forceFormData: true }
+                : {}),
+        });
     };
 
     const documentNoun = isSales ? 'invoice' : 'bill';
-
-    /*
-     * Repeat is a create-time question about a sales invoice. A bill is the
-     * supplier's own document, and an edit is asking about a draft that
-     * already exists — the server refuses the field in both cases, so the
-     * form does not offer it.
-     */
-    const showRepeat = isSales && !isEdit;
 
     const setRecurrence = (patch: Partial<RecurrenceDraft>): void => {
         form.setData((previous) => ({
@@ -737,14 +822,21 @@ export function InvoiceForm({
             return 'Set an issue date and this will say when the next invoice falls.';
         }
 
-        const months = MONTHS_PER_FREQUENCY[form.data.recurrence.frequency];
+        const frequency = form.data.recurrence.frequency;
+        const months =
+            frequency === 'custom'
+                ? Number(form.data.recurrence.interval_months)
+                : MONTHS_PER_FREQUENCY[frequency];
+
+        if (!Number.isInteger(months) || months < 1 || months > 120) {
+            return 'Choose an interval between 1 and 120 months to preview the next invoice.';
+        }
+
         const next = addMonthsKeepingDay(issued, months);
         const terms = dueDaysBetween(form.data.issue_date, form.data.due_date);
 
         return [
-            `Repeats ${RECURRING_FREQUENCY_LABELS[
-                form.data.recurrence.frequency
-            ].toLowerCase()} on day ${issued.getDate()}.`,
+            `Repeats ${frequency === 'custom' ? `every ${months} ${months === 1 ? 'month' : 'months'}` : RECURRING_FREQUENCY_LABELS[frequency].toLowerCase()} on day ${issued.getDate()}.`,
             `Next invoice ${formatLongDate(next)}.`,
             terms === null
                 ? 'Each one is due on receipt, like this one.'
@@ -754,9 +846,61 @@ export function InvoiceForm({
 
     return (
         <form onSubmit={handleSubmit} className="space-y-6">
+            {isReissue && <InputError message={form.errors.reissue} />}
+            {isReissue && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Reason for reissuing</CardTitle>
+                        <CardDescription>
+                            This reason stays with the original and its
+                            replacement. The void date records when the original
+                            charge is reversed.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-wrap items-start gap-4">
+                        <div className="flex w-full min-w-0 flex-1 flex-col gap-2 sm:min-w-64">
+                            <Label htmlFor="reissue_reason">Reason</Label>
+                            <Input
+                                id="reissue_reason"
+                                value={form.data.reason}
+                                required
+                                maxLength={255}
+                                placeholder="For example, incorrect tuition amount"
+                                aria-invalid={!!form.errors.reason}
+                                onChange={(event) => {
+                                    form.setData('reason', event.target.value);
+                                    form.clearErrors('reason');
+                                }}
+                            />
+                            <InputError message={form.errors.reason} />
+                        </div>
+                        <div className="flex w-full flex-col gap-2 sm:w-48">
+                            <Label htmlFor="reversal_date">Void date</Label>
+                            <DatePicker
+                                id="reversal_date"
+                                value={form.data.reversal_date}
+                                onChange={(value) =>
+                                    form.setData('reversal_date', value)
+                                }
+                                placeholder="Choose a void date"
+                                ariaInvalid={!!form.errors.reversal_date}
+                            />
+                            <InputError message={form.errors.reversal_date} />
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
             <Card>
                 <CardHeader>
-                    <CardTitle>Details</CardTitle>
+                    <CardTitle>
+                        {isReissue ? 'Replacement invoice details' : 'Details'}
+                    </CardTitle>
+                    {isReissue && (
+                        <CardDescription>
+                            Review the copied customer, dates and charges below.
+                            Changes are saved to the replacement only.
+                        </CardDescription>
+                    )}
                 </CardHeader>
                 <CardContent className="space-y-4">
                     {/*
@@ -910,7 +1054,11 @@ export function InvoiceForm({
                       (CODING_STANDARDS_REACT.md §Date inputs).
                     */}
                         <div className="w-full space-y-2 sm:w-48">
-                            <Label htmlFor="issue_date">Issue date</Label>
+                            <Label htmlFor="issue_date">
+                                {isRecurring
+                                    ? 'First invoice date'
+                                    : 'Issue date'}
+                            </Label>
                             <DatePicker
                                 id="issue_date"
                                 value={form.data.issue_date}
@@ -967,48 +1115,20 @@ export function InvoiceForm({
                 </CardContent>
             </Card>
 
-            {/*
-              Setting the same invoice to come round again.
-              
-              Sales only, and only while raising a new one: turning an existing
-              draft into a schedule is a different question, and the server
-              refuses the field on an edit. Off by default — most invoices are
-              raised once, and a form that quietly commits a school to billing
-              a family every month would be a bad default to get wrong.
-            */}
-            {showRepeat ? (
+            {isRecurring ? (
                 <Card>
                     <CardHeader>
-                        <CardTitle>Repeat</CardTitle>
+                        <CardTitle>Schedule</CardTitle>
                         <CardDescription>
-                            Bill this again on a cadence, without typing it out
-                            each time.
+                            Save the first invoice as a draft now. Future
+                            invoices are generated as drafts on this schedule
+                            and still need approval.
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="flex items-start gap-3">
-                            <Checkbox
-                                id="repeat"
-                                checked={form.data.repeat}
-                                onCheckedChange={(checked) =>
-                                    form.setData('repeat', checked === true)
-                                }
-                            />
-                            <div className="space-y-1">
-                                <Label htmlFor="repeat" className="font-normal">
-                                    Repeat this invoice
-                                </Label>
-                                <p className="text-xs text-muted-foreground">
-                                    This invoice is still raised now. Future
-                                    ones appear overnight as drafts you approve
-                                    — nothing reaches the ledger on its own.
-                                </p>
-                            </div>
-                        </div>
-
-                        {form.data.repeat ? (
-                            <div className="space-y-4 border-t pt-4">
-                                {/*
+                    <CardContent className="flex flex-col gap-4">
+                        <InputError message={form.errors.repeat} />
+                        <div className="flex flex-col gap-4">
+                            {/*
                                   Widths are chosen per control rather than
                                   split down the card. A cadence is one short
                                   word and a date is ten characters; stretching
@@ -1016,29 +1136,28 @@ export function InvoiceForm({
                                   to read and the targets absurd. They wrap to
                                   full width on a narrow screen.
                                 */}
-                                <div className="flex flex-wrap items-start gap-4">
-                                    <div className="w-full space-y-2 sm:w-44">
-                                        <Label htmlFor="recurrence_frequency">
-                                            Every
-                                        </Label>
-                                        <Select
-                                            value={
-                                                form.data.recurrence.frequency
-                                            }
-                                            onValueChange={(value) =>
-                                                setRecurrence({
-                                                    frequency:
-                                                        value as RecurringFrequency,
-                                                })
-                                            }
+                            <div className="flex flex-wrap items-start gap-4">
+                                <div className="w-full space-y-2 sm:w-44">
+                                    <Label htmlFor="recurrence_frequency">
+                                        Frequency
+                                    </Label>
+                                    <Select
+                                        value={form.data.recurrence.frequency}
+                                        onValueChange={(value) =>
+                                            setRecurrence({
+                                                frequency:
+                                                    value as RecurringFrequency,
+                                            })
+                                        }
+                                    >
+                                        <SelectTrigger
+                                            id="recurrence_frequency"
+                                            className="w-full"
                                         >
-                                            <SelectTrigger
-                                                id="recurrence_frequency"
-                                                className="w-full"
-                                            >
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectGroup>
                                                 {Object.entries(
                                                     RECURRING_FREQUENCY_LABELS,
                                                 ).map(([value, label]) => (
@@ -1049,74 +1168,105 @@ export function InvoiceForm({
                                                         {label}
                                                     </SelectItem>
                                                 ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <InputError
-                                            message={
-                                                form.errors[
-                                                    'recurrence.frequency'
-                                                ] ?? form.errors.recurrence
-                                            }
-                                        />
-                                    </div>
-
-                                    <div className="w-full space-y-2 sm:w-56">
-                                        <Label htmlFor="recurrence_ends_on">
-                                            Until
-                                        </Label>
-                                        <DatePicker
-                                            id="recurrence_ends_on"
-                                            value={form.data.recurrence.ends_on}
-                                            onChange={(value) =>
-                                                setRecurrence({
-                                                    ends_on: value,
-                                                })
-                                            }
-                                            placeholder="Runs until paused"
-                                            ariaInvalid={
-                                                !!form.errors[
-                                                    'recurrence.ends_on'
-                                                ]
-                                            }
-                                        />
-                                        <InputError
-                                            message={
-                                                form.errors[
-                                                    'recurrence.ends_on'
-                                                ]
-                                            }
-                                        />
-                                    </div>
-
-                                    <div className="w-full min-w-56 flex-1 space-y-2">
-                                        <Label htmlFor="recurrence_name">
-                                            Name this schedule
-                                        </Label>
-                                        <Input
-                                            id="recurrence_name"
-                                            value={form.data.recurrence.name}
-                                            maxLength={120}
-                                            placeholder={derivedScheduleName}
-                                            onChange={(e) =>
-                                                setRecurrence({
-                                                    name: e.target.value,
-                                                })
-                                            }
-                                        />
-                                        <p className="text-xs text-muted-foreground">
-                                            How it appears in the schedule list.
-                                            Leave it blank to use the
-                                            suggestion.
-                                        </p>
-                                        <InputError
-                                            message={
-                                                form.errors['recurrence.name']
-                                            }
-                                        />
-                                    </div>
+                                            </SelectGroup>
+                                        </SelectContent>
+                                    </Select>
+                                    <InputError
+                                        message={
+                                            form.errors[
+                                                'recurrence.frequency'
+                                            ] ?? form.errors.recurrence
+                                        }
+                                    />
                                 </div>
 
-                                {/*
+                                {form.data.recurrence.frequency === 'custom' ? (
+                                    <div className="w-full space-y-2 sm:w-44">
+                                        <Label htmlFor="recurrence_interval_months">
+                                            Number of months
+                                        </Label>
+                                        <Input
+                                            id="recurrence_interval_months"
+                                            type="number"
+                                            min={1}
+                                            max={120}
+                                            step={1}
+                                            value={
+                                                form.data.recurrence
+                                                    .interval_months
+                                            }
+                                            onChange={(event) =>
+                                                setRecurrence({
+                                                    interval_months:
+                                                        event.target.value,
+                                                })
+                                            }
+                                            aria-invalid={
+                                                !!form.errors[
+                                                    'recurrence.interval_months'
+                                                ]
+                                            }
+                                        />
+                                        <InputError
+                                            message={
+                                                form.errors[
+                                                    'recurrence.interval_months'
+                                                ]
+                                            }
+                                        />
+                                    </div>
+                                ) : null}
+
+                                <div className="w-full space-y-2 sm:w-56">
+                                    <Label htmlFor="recurrence_ends_on">
+                                        Until
+                                    </Label>
+                                    <DatePicker
+                                        id="recurrence_ends_on"
+                                        value={form.data.recurrence.ends_on}
+                                        onChange={(value) =>
+                                            setRecurrence({
+                                                ends_on: value,
+                                            })
+                                        }
+                                        placeholder="Runs until paused"
+                                        ariaInvalid={
+                                            !!form.errors['recurrence.ends_on']
+                                        }
+                                    />
+                                    <InputError
+                                        message={
+                                            form.errors['recurrence.ends_on']
+                                        }
+                                    />
+                                </div>
+
+                                <div className="w-full min-w-56 flex-1 space-y-2">
+                                    <Label htmlFor="recurrence_name">
+                                        Name this schedule
+                                    </Label>
+                                    <Input
+                                        id="recurrence_name"
+                                        value={form.data.recurrence.name}
+                                        maxLength={120}
+                                        placeholder={derivedScheduleName}
+                                        onChange={(e) =>
+                                            setRecurrence({
+                                                name: e.target.value,
+                                            })
+                                        }
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        How it appears in the schedule list.
+                                        Leave it blank to use the suggestion.
+                                    </p>
+                                    <InputError
+                                        message={form.errors['recurrence.name']}
+                                    />
+                                </div>
+                            </div>
+
+                            {/*
                                   What the operator is actually agreeing to.
                                   The cadence day and the payment terms are
                                   read off this invoice rather than asked for
@@ -1125,15 +1275,14 @@ export function InvoiceForm({
                                   loudest thing on the card rather than a
                                   caption under it.
                                 */}
-                                <div className="flex items-start gap-3 rounded-md border border-primary/20 bg-primary/5 p-3">
-                                    <CalendarClock
-                                        className="mt-0.5 h-4 w-4 shrink-0 text-primary"
-                                        aria-hidden
-                                    />
-                                    <p className="text-sm">{repeatSummary}</p>
-                                </div>
+                            <div className="flex items-start gap-3 rounded-md border border-primary/20 bg-primary/5 p-3">
+                                <CalendarClock
+                                    className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+                                    aria-hidden
+                                />
+                                <p className="text-sm">{repeatSummary}</p>
                             </div>
-                        ) : null}
+                        </div>
                     </CardContent>
                 </Card>
             ) : null}
@@ -1435,20 +1584,99 @@ export function InvoiceForm({
                 </Card>
             </div>
 
-            <div className="flex items-center gap-3">
-                <Button type="submit" disabled={form.processing}>
+            {!isSales && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Supplier documents</CardTitle>
+                        <CardDescription>
+                            Attach the supplier’s PDF or receipt images.
+                            Selected files are uploaded when you save this bill.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-4">
+                        {mode.kind === 'edit' &&
+                            existingAttachments.length > 0 && (
+                                <>
+                                    <BillAttachmentList
+                                        invoiceId={mode.invoice.id}
+                                        attachments={existingAttachments}
+                                    />
+                                    <p className="text-sm text-muted-foreground">
+                                        To remove a saved attachment, open the{' '}
+                                        <Link
+                                            href={
+                                                invoiceShow({
+                                                    invoice: mode.invoice.id,
+                                                }).url
+                                            }
+                                            className="underline underline-offset-4"
+                                        >
+                                            bill details
+                                        </Link>
+                                        .
+                                    </p>
+                                </>
+                            )}
+                        {canUploadAttachments && (
+                            <BillAttachmentPicker
+                                files={form.data.attachments}
+                                onChange={(files) => {
+                                    form.setData('attachments', files);
+                                    const attachmentErrors = Object.keys(
+                                        form.errors,
+                                    ).filter(
+                                        (key) =>
+                                            key === 'attachments' ||
+                                            key.startsWith('attachments.'),
+                                    );
+                                    form.clearErrors(...attachmentErrors);
+                                }}
+                                existingCount={existingAttachments.length}
+                                limits={
+                                    mode.kind === 'edit'
+                                        ? (mode.invoice.attachment_limits ??
+                                          attachmentLimits)
+                                        : attachmentLimits
+                                }
+                                disabled={form.processing}
+                                errors={form.errors}
+                                progress={form.progress?.percentage}
+                            />
+                        )}
+                    </CardContent>
+                </Card>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+                <Button
+                    type="submit"
+                    disabled={
+                        form.processing ||
+                        (isReissue &&
+                            (form.data.reason.trim() === '' ||
+                                form.data.reversal_date === ''))
+                    }
+                >
                     {form.processing
                         ? 'Saving…'
-                        : isEdit
-                          ? 'Save draft'
-                          : `Save draft ${documentNoun}`}
+                        : isReissue
+                          ? 'Void & create replacement'
+                          : isEdit
+                            ? 'Save draft'
+                            : isRecurring
+                              ? 'Create draft & schedule'
+                              : `Save draft ${documentNoun}`}
                 </Button>
                 <Button asChild variant="ghost">
                     <Link
                         href={
-                            invoiceIndex({
-                                query: { type: form.data.type },
-                            }).url
+                            mode.kind === 'reissue'
+                                ? invoiceShow({ invoice: mode.invoice.id }).url
+                                : isRecurring
+                                  ? recurringInvoiceIndex().url
+                                  : invoiceIndex({
+                                        query: { type: form.data.type },
+                                    }).url
                         }
                     >
                         Cancel

@@ -1,3 +1,5 @@
+import type { CreditNoteRow } from '@/types/credit-note';
+import type { CurrencyCode, CurrencyDisplay } from '@/types/currency';
 /**
  * Phase 5 Slice 5 — invoice types.
  *
@@ -76,6 +78,8 @@ export interface InvoiceLineRow {
 
 /** Row shape on the invoice list. */
 export interface InvoiceRow {
+    currency?: CurrencyCode;
+    currency_display?: CurrencyDisplay;
     id: number;
     type: InvoiceType;
     /** Null until approved — a draft does not burn a BIR serial. */
@@ -89,6 +93,8 @@ export interface InvoiceRow {
     status: InvoiceStatus;
     total_centavos: number;
     amount_paid_centavos: number;
+    amount_credited_centavos?: number;
+    available_customer_credit_centavos?: number;
     balance_due_centavos: number;
     /**
      * Per-row policy results, so the list renders only the actions that are
@@ -100,10 +106,21 @@ export interface InvoiceRow {
         delete: boolean;
         approve: boolean;
         void: boolean;
+        reissue?: boolean;
+        create_credit_note?: boolean;
     };
 }
 
 export interface InvoiceDetail extends InvoiceRow {
+    attachments?: BillAttachment[];
+    attachment_limits?: BillAttachmentLimits;
+    reissue_source?: Pick<InvoiceRow, 'id' | 'number' | 'status'> | null;
+    reissue_replacement?: Pick<InvoiceRow, 'id' | 'number' | 'status'> | null;
+    reissue_reason?: string | null;
+    credit_notes?: Pick<
+        CreditNoteRow,
+        'id' | 'number' | 'status' | 'issue_date' | 'total_centavos'
+    >[];
     is_vat_inclusive: boolean;
     /** The three BIR sales buckets, reported separately on the face. */
     vatable_sales_centavos: number;
@@ -151,11 +168,34 @@ export interface InvoiceDetail extends InvoiceRow {
         payment_date: string | null;
         amount_centavos: number;
     }>;
-    can: InvoiceRow['can'] & { print: boolean; send: boolean };
+    can: InvoiceRow['can'] & {
+        print: boolean;
+        send: boolean;
+        upload_attachments?: boolean;
+    };
+}
+
+export interface BillAttachment {
+    id: number;
+    name: string;
+    mime_type: string;
+    size: number;
+    created_at: string;
+    can: { delete: boolean };
+}
+
+export interface BillAttachmentLimits {
+    max_files: number;
+    max_size_kb: number;
+    max_batch_kb?: number;
+    accepted_types: string[];
 }
 
 /** Shape the edit page hands to the form. */
 export interface InvoiceEditable {
+    attachments?: BillAttachment[];
+    attachment_limits?: BillAttachmentLimits;
+    can?: { upload_attachments: boolean };
     id: number;
     type: InvoiceType;
     contact_id: number;
@@ -194,6 +234,8 @@ export interface InvoiceStudentOption {
 
 /** Everything the create and edit forms need to populate their selects. */
 export interface InvoiceFormOptions {
+    attachment_limits?: BillAttachmentLimits;
+    initialContactId?: number | null;
     contactOptions: InvoiceContactOption[];
     /**
      * Whether the counterparty picker offers a New button. Mirrors the
@@ -218,6 +260,11 @@ export interface InvoiceFormOptions {
      * not a product feature.
      */
     canDemoFill?: boolean;
+}
+
+export interface InvoiceReissueProps extends InvoiceFormOptions {
+    invoice: InvoiceEditable & Pick<InvoiceRow, 'number'>;
+    defaultReversalDate: string;
 }
 
 export interface InvoiceIndexProps {

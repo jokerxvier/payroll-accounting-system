@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { TaxRateForm } from '@/components/admin/tax-rate-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,7 +19,7 @@ export default function TaxRatesCreate({ accountOptions }: Props) {
         <>
             <Head title="New tax rate" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="New tax rate"
@@ -37,7 +38,7 @@ export default function TaxRatesCreate({ accountOptions }: Props) {
                     mode={{ kind: 'create' }}
                     accountOptions={accountOptions}
                 />
-            </div>
+            </PageContainer>
         </>
     );
 }

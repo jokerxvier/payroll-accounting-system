@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace App\Exports;
 
 use App\Models\Pas\JournalEntry;
+use App\Support\Centavos;
+use App\Support\CurrencyFormatter;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithProperties;
+use Maatwebsite\Excel\Concerns\WithTitle;
 
 /**
  * Phase 5 Slice 8a — the Journal Report as xlsx or csv.
@@ -18,7 +22,7 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
  * on screen and is useless in a spreadsheet: it breaks sorting, filtering,
  * and pivoting, which is the entire reason someone asked for the xlsx.
  */
-final class JournalReportExport implements FromCollection, WithHeadings
+final class JournalReportExport implements FromCollection, WithHeadings, WithProperties, WithTitle
 {
     /** @param Collection<int, JournalEntry> $entries */
     public function __construct(
@@ -39,8 +43,8 @@ final class JournalReportExport implements FromCollection, WithHeadings
             'Account code',
             'Account',
             'Line description',
-            'Debit',
-            'Credit',
+            'Debit ('.CurrencyFormatter::code().')',
+            'Credit ('.CurrencyFormatter::code().')',
         ];
     }
 
@@ -84,6 +88,17 @@ final class JournalReportExport implements FromCollection, WithHeadings
 
     private static function pesos(int $centavos): string
     {
-        return number_format($centavos / 100, 2, '.', '');
+        return Centavos::decimal($centavos);
+    }
+
+    /** @return array<string, string> */
+    public function properties(): array
+    {
+        return ['description' => 'Currency: '.CurrencyFormatter::code().'. Amounts are in major currency units.'];
+    }
+
+    public function title(): string
+    {
+        return 'Amounts ('.CurrencyFormatter::code().')';
     }
 }

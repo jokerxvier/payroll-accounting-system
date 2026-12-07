@@ -72,6 +72,9 @@ final class StartInvoiceSchedule
             'notes' => $invoice->notes,
             'terms' => $invoice->terms,
             'frequency' => (string) $recurrence['frequency'],
+            'interval_months' => $recurrence['frequency'] === RecurringInvoice::FREQUENCY_CUSTOM
+                ? (int) ($recurrence['interval_months'] ?? 0)
+                : null,
             // Derived, never taken from the form. The invoice's own issue date
             // is the day this repeats on, so the two cannot disagree and there
             // is no way to ask for a 32nd.

@@ -18,7 +18,9 @@
 --}}
 @php
     /** Pesos from integer centavos, with the sign. */
-    $peso = static fn (int $centavos): string => '₱'.number_format($centavos / 100, 2);
+    $currency = $currency ?? \App\Support\CurrencyFormatter::code();
+    $currencyDisplay = $currencyDisplay ?? \App\Support\CurrencyFormatter::display();
+    $peso = static fn (int $centavos): string => \App\Support\CurrencyFormatter::format($centavos, $currency, $currencyDisplay, trimWholeDecimals: true);
 
     // Shared with the on-screen payslip, so a line is not named one way on
     // the screen and another on the printout.
@@ -111,6 +113,15 @@
     </style>
 </head>
 <body>
+@if (!in_array($run['status'], ['posted', 'voided'], true))
+    <p><strong>DRAFT — not a posted payslip</strong></p>
+@elseif ($run['status'] === 'voided')
+    <p><strong>VOID — this payslip is no longer valid</strong></p>
+@endif
+<p>Currency: {{ $currency }}</p>
+@if (!empty($documentNotice))
+    <p class="notice">{{ $documentNotice }}</p>
+@endif
 
 {{-- ── Masthead ────────────────────────────────────────────────── --}}
 <table class="masthead">

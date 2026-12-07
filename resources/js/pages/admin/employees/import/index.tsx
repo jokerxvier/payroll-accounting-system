@@ -8,6 +8,8 @@ import {
     Loader2,
     Upload,
 } from 'lucide-react';
+import InputError from '@/components/input-error';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,6 +24,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { formatMoney } from '@/lib/format-money';
 import { index as employeesIndex } from '@/routes/employees';
 
 interface ParsedRow {
@@ -37,15 +40,20 @@ interface Props {
     parsed?: ParsedRow[];
     token?: string;
     sourceFilename?: string;
+    currency?: string;
 }
 
-function describe(value: unknown): string {
+function describe(value: unknown, field: string, currency: string): string {
     if (value === null || value === undefined) {
         return '—';
     }
 
     if (typeof value === 'boolean') {
         return value ? 'true' : 'false';
+    }
+
+    if (field === 'basic_salary_centavos' && typeof value === 'number') {
+        return formatMoney(value / 100, { currency, display: 'code' });
     }
 
     return String(value);
@@ -55,9 +63,10 @@ export default function EmployeesImportIndex({
     parsed,
     token,
     sourceFilename,
+    currency = 'PHP',
 }: Props) {
     const upload = useForm({ file: null as File | null });
-    const confirm = useForm({});
+    const confirm = useForm<{ token?: string }>({});
 
     const submitUpload = (e: React.FormEvent) => {
         e.preventDefault();
@@ -86,7 +95,7 @@ export default function EmployeesImportIndex({
         <>
             <Head title="Bulk-edit employees (Excel)" />
 
-            <div className="mx-auto max-w-5xl space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     title="Bulk-edit employees"
                     description="Download the template, edit it offline in Excel/Numbers, then upload to preview a per-row diff before applying."
@@ -115,6 +124,13 @@ export default function EmployeesImportIndex({
                                 payroll-owned fields. Don&apos;t change the{' '}
                                 <span className="font-mono">lms_staff_id</span>{' '}
                                 column — it&apos;s the join key.
+                            </p>
+                            <p className="mb-3 text-xs text-muted-foreground">
+                                Enter salaries in {currency}, such as 59,000 or
+                                59,000.50. Keep the template version, currency,
+                                and organisation columns unchanged. Older
+                                templates still use centavos; keep their
+                                original headings.
                             </p>
                             <Button asChild variant="outline" size="sm">
                                 <a href="/admin/employees/import/template">
@@ -216,6 +232,7 @@ export default function EmployeesImportIndex({
                             </Button>
                         </CardHeader>
                         <CardContent>
+                            <InputError message={confirm.errors.token} />
                             <div className="overflow-x-auto rounded-md border">
                                 <Table className="text-sm">
                                     <TableHeader>
@@ -313,9 +330,10 @@ export default function EmployeesImportIndex({
                                                                             }
                                                                         >
                                                                             <span className="font-mono">
-                                                                                {
-                                                                                    k
-                                                                                }
+                                                                                {k ===
+                                                                                'basic_salary_centavos'
+                                                                                    ? `Salary (${currency})`
+                                                                                    : k}
                                                                             </span>
                                                                             :{' '}
                                                                             <span className="text-muted-foreground line-through">
@@ -325,6 +343,8 @@ export default function EmployeesImportIndex({
                                                                                         k
                                                                                     ]
                                                                                         .from,
+                                                                                    k,
+                                                                                    currency,
                                                                                 )}
                                                                             </span>{' '}
                                                                             →{' '}
@@ -335,6 +355,8 @@ export default function EmployeesImportIndex({
                                                                                         k
                                                                                     ]
                                                                                         .to,
+                                                                                    k,
+                                                                                    currency,
                                                                                 )}
                                                                             </span>
                                                                         </li>
@@ -364,7 +386,7 @@ export default function EmployeesImportIndex({
                         </CardContent>
                     </Card>
                 ) : null}
-            </div>
+            </PageContainer>
         </>
     );
 }

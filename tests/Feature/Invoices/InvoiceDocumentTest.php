@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\Currencies\CreateCurrency;
+use App\Actions\Currencies\SetCurrencyEnabled;
 use App\Models\Pas\AccountingPeriod;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
@@ -84,6 +86,16 @@ function renderInvoice(Invoice $invoice, ?School $seller = null, ?string $logo =
     ])->render();
 }
 
+it('renders an added currency on accounting documents after it is disabled for new schools', function (): void {
+    $currency = app(CreateCurrency::class)->execute('EUR', true);
+    School::current()->update(['base_currency' => 'EUR', 'currency_display' => 'symbol']);
+    $invoice = documentInvoice(['total_centavos' => 1_120_050]);
+    app(SetCurrencyEnabled::class)->execute($currency, false);
+
+    expect(renderInvoice($invoice, School::current()))->toContain('€11,200.50')
+        ->toContain('Currency: EUR')->not->toContain('PHP ')->not->toContain('AED ');
+});
+
 it('names the seller and prints its TIN, which a BIR invoice must carry', function () {
     $seller = School::factory()->make([
         'registered_name' => 'Mindhearts Montessori School',
@@ -156,8 +168,8 @@ it('shows the balance due once something has been received', function () {
 
     expect(renderInvoice($part))
         ->toContain('Balance due')
-        ->toContain('₱6,200.00')
-        ->toContain('₱5,000.00');
+        ->toContain('PHP 6,200.00')
+        ->toContain('PHP 5,000.00');
 });
 
 it('says nothing about a balance on an unpaid invoice', function () {

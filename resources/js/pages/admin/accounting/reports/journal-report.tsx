@@ -1,6 +1,7 @@
 import { Head, useForm } from '@inertiajs/react';
 import { ReportExportMenu } from '@/components/admin/report-export-menu';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -54,7 +55,7 @@ export default function JournalReport({ filters, entries, totals }: Props) {
         <>
             <Head title="Journal report" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="FINANCIAL REPORTS"
                     title="Journal report"
@@ -272,7 +273,7 @@ export default function JournalReport({ filters, entries, totals }: Props) {
                         </div>
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
         </>
     );
 }

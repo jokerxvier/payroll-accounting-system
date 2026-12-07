@@ -6,8 +6,10 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use Carbon\CarbonImmutable;
 use Database\Factories\Pas\RecurringInvoiceFactory;
+use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -28,6 +30,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * clamped it to the 28th, which is exactly what iterating with `addMonth()`
  * gets wrong: the day sticks once clamped.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property string $name
@@ -40,6 +43,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property ?string $notes
  * @property ?string $terms
  * @property string $frequency
+ * @property ?int $interval_months
  * @property int $day_of_month
  * @property CarbonImmutable $starts_on
  * @property ?CarbonImmutable $ends_on
@@ -57,6 +61,7 @@ final class RecurringInvoice extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<RecurringInvoiceFactory> */
     use HasFactory;
@@ -67,25 +72,37 @@ final class RecurringInvoice extends Model
 
     public const FREQUENCY_ANNUALLY = 'annually';
 
+    public const FREQUENCY_SEMIANNUALLY = 'semiannually';
+
+    public const FREQUENCY_CUSTOM = 'custom';
+
+    public const MAX_INTERVAL_MONTHS = 120;
+
     /** @var list<string> */
     public const FREQUENCIES = [
         self::FREQUENCY_MONTHLY,
         self::FREQUENCY_QUARTERLY,
+        self::FREQUENCY_SEMIANNUALLY,
         self::FREQUENCY_ANNUALLY,
+        self::FREQUENCY_CUSTOM,
     ];
 
     /** How many months each cadence advances. */
     private const MONTHS_PER_PERIOD = [
         self::FREQUENCY_MONTHLY => 1,
         self::FREQUENCY_QUARTERLY => 3,
+        self::FREQUENCY_SEMIANNUALLY => 6,
         self::FREQUENCY_ANNUALLY => 12,
     ];
 
     protected $table = 'pas_recurring_invoices';
 
+    protected $attributes = ['interval_months' => null];
+
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'name',
         'type',
         'contact_id',
@@ -96,6 +113,7 @@ final class RecurringInvoice extends Model
         'notes',
         'terms',
         'frequency',
+        'interval_months',
         'day_of_month',
         'starts_on',
         'ends_on',
@@ -123,6 +141,7 @@ final class RecurringInvoice extends Model
             'contact_id' => 'integer',
             'is_vat_inclusive' => 'boolean',
             'day_of_month' => 'integer',
+            'interval_months' => 'integer',
             'starts_on' => 'immutable_date',
             'ends_on' => 'immutable_date',
             'next_run_on' => 'immutable_date',
@@ -187,7 +206,7 @@ final class RecurringInvoice extends Model
      */
     public function issueDateForPeriod(int $periodIndex): CarbonImmutable
     {
-        $months = self::MONTHS_PER_PERIOD[$this->frequency] ?? 1;
+        $months = $this->monthsPerPeriod();
 
         return $this->onDayOf(
             $this->firstIssueDate()->startOfMonth()->addMonths($periodIndex * $months),
@@ -204,7 +223,7 @@ final class RecurringInvoice extends Model
      */
     private function firstIssueDate(): CarbonImmutable
     {
-        $months = self::MONTHS_PER_PERIOD[$this->frequency] ?? 1;
+        $months = $this->monthsPerPeriod();
         $candidate = $this->onDayOf($this->starts_on);
 
         return $candidate->lessThan($this->starts_on)
@@ -224,10 +243,25 @@ final class RecurringInvoice extends Model
         return $month->setDay(min($this->day_of_month, $month->daysInMonth));
     }
 
+    public function monthsPerPeriod(): int
+    {
+        if ($this->frequency !== self::FREQUENCY_CUSTOM) {
+            return self::MONTHS_PER_PERIOD[$this->frequency]
+                ?? throw new DomainException('Unsupported invoice frequency.');
+        }
+
+        if ($this->interval_months === null || $this->interval_months < 1
+            || $this->interval_months > self::MAX_INTERVAL_MONTHS) {
+            throw new DomainException('Custom invoice intervals must be between 1 and 120 months.');
+        }
+
+        return $this->interval_months;
+    }
+
     /**
      * The idempotency key for that period.
      *
-     * 'YYYY-MM' for monthly and quarterly, 'YYYY' for annual. A contract:
+     * 'YYYY-MM' for month-based cadences, 'YYYY' for legacy annual. A contract:
      * changing the format re-opens every schedule to double-billing for one
      * cycle.
      */

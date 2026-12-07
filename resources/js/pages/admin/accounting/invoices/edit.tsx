@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { InvoiceForm } from '@/components/admin/invoice-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,7 +22,7 @@ export default function InvoiceEdit({ invoice, ...options }: Props) {
         <>
             <Head title={title} />
 
-            <div className="mx-auto max-w-5xl space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={title}
@@ -37,9 +38,13 @@ export default function InvoiceEdit({ invoice, ...options }: Props) {
                         </Button>
                     }
                 />
-
-                <InvoiceForm mode={{ kind: 'edit', invoice }} {...options} />
-            </div>
+                <div className="flex w-full max-w-5xl min-w-0 flex-col gap-6">
+                    <InvoiceForm
+                        mode={{ kind: 'edit', invoice }}
+                        {...options}
+                    />
+                </div>
+            </PageContainer>
         </>
     );
 }

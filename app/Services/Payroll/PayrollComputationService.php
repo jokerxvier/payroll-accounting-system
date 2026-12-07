@@ -11,7 +11,9 @@ use App\Actions\Payroll\ApplyPayrollAdjustments;
 use App\Actions\Payroll\ApplyUnpaidDays;
 use App\Actions\Payroll\ComputeBasicPay;
 use App\Models\Pas\EmployeeProfile;
+use App\Models\Pas\School;
 use App\Models\Pas\StatutoryContribution;
+use App\Services\Statutory\OrganisationContributionSettings;
 use App\Services\Statutory\StatutoryContributionRegistry;
 use App\Services\Statutory\StatutoryContributionResolver;
 use App\Services\Statutory\StatutoryContributionResult;
@@ -111,12 +113,17 @@ final class PayrollComputationService
         private ApplyEmployeeLoans $applyEmployeeLoans,
         private ApplyPayrollAdjustments $applyPayrollAdjustments,
         private ApplyUnpaidDays $applyUnpaidDays,
-        private StatutoryContributionRegistry $registry,
+        private OrganisationContributionSettings $settings,
         private StatutoryContributionResolver $resolver,
     ) {}
 
-    public function compute(EmployeeProfile $profile, PayPeriodInput $period): PayrollComputationResult
+    /** @param array<string, mixed>|null $snapshot */
+    public function compute(EmployeeProfile $profile, PayPeriodInput $period, ?array $snapshot = null): PayrollComputationResult
     {
+        $school = School::current();
+        if ($school === null || (int) $profile->school_id !== $school->id) {
+            throw new \DomainException('Payroll requires an employee in the current organisation.');
+        }
         // 1. Basic pay handles inactive / out-of-period / pro-ration.
         $basicPay = ($this->computeBasicPay)($profile, $period);
 
@@ -169,7 +176,13 @@ final class PayrollComputationService
         //    ASC; we process them in that order so any `taxable_income` rows
         //    (e.g. BIR at order 90) read a running tally that already
         //    subtracted the earlier `gross_pay` rows' employee shares.
-        $contributions = $this->registry->active($period->end());
+        $snapshot ??= $this->settings->snapshot($school, $period->end());
+        if ((int) $snapshot['school_id'] !== $school->id || $snapshot['currency'] !== ($school->base_currency ?? 'PHP')) {
+            throw new \DomainException('Payroll policy belongs to a different organisation or currency.');
+        }
+        /** @var list<array<string, mixed>> $rules */
+        $rules = $snapshot['rules'];
+        $contributions = collect($rules)->map(static fn (array $attributes): StatutoryContribution => (new StatutoryContribution)->forceFill($attributes));
 
         /** @var array<string, StatutoryContributionResult> $contributionResults */
         $contributionResults = [];
@@ -200,12 +213,7 @@ final class PayrollComputationService
                 ? ['period_type' => $period->frequency()]
                 : [];
 
-            $result = $this->resolver->compute(
-                $contribution->contribution_code,
-                $basis,
-                $period->end(),
-                $context,
-            );
+            $result = $this->resolver->getStrategy($contribution->algorithm)->compute($basis, $contribution->rules, $context);
 
             // Halve only when the strategy isn't already period-aware.
             // `bracket_table` rows ship with explicit per-period bracket
@@ -218,6 +226,16 @@ final class PayrollComputationService
                     employerShare: $result->employerShare->dividedBy(2),
                     employerEcShare: $result->employerEcShare->dividedBy(2),
                     taxableAmount: $result->taxableAmount->dividedBy(2),
+                );
+            }
+
+            if (in_array($contribution->contribution_code, $snapshot['employer_paid_codes'], true)) {
+                // Only amounts actually deducted from pay reduce later taxable bases.
+                $result = new StatutoryContributionResult(
+                    employeeShare: Money::zero(),
+                    employerShare: $result->employerShare->plus($result->employeeShare),
+                    employerEcShare: $result->employerEcShare,
+                    taxableAmount: $result->taxableAmount,
                 );
             }
 

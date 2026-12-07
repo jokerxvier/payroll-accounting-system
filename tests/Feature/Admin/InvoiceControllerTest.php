@@ -536,16 +536,17 @@ it('mints a pay link and returns it on the invoice, not in a toast', function ()
             ])));
 });
 
-it('offers no pay link until one is minted', function () {
-    // Tokens are created on demand so the number of live public URLs equals
-    // the number a person deliberately created. An invoice nobody has shared
-    // reports null rather than a guessable address.
+it('offers the pay link captured in the original invoice at approval', function () {
+    // Approval archives the printed original, including its immutable pay link.
     $invoice = storedDraft();
     $this->actingAs(invoiceAuthAs('accountant'))->post(route('admin.invoices.approve', $invoice));
 
     $this->actingAs(invoiceAuthAs('accountant'))
         ->get(route('admin.invoices.show', $invoice->refresh()))
-        ->assertInertia(fn ($page) => $page->where('invoice.pay_url', null));
+        ->assertInertia(fn ($page) => $page->where('invoice.pay_url', route('public.pay.show', [
+            'slug' => Tenant::current()->slug,
+            'token' => $invoice->pay_token,
+        ])));
 });
 
 it('flashes a sentence rather than a bare URL', function () {

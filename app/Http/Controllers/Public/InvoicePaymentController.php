@@ -9,6 +9,7 @@ use App\Models\Pas\Invoice;
 use App\Models\Pas\PaymentGatewaySetting;
 use App\Models\Pas\School;
 use App\Services\Accounting\InvoiceBalanceService;
+use App\Services\Accounting\InvoicePdf;
 use App\Services\Payments\Data\CheckoutUrls;
 use App\Services\Payments\PaymentGatewayManager;
 use App\ValueObjects\Money;
@@ -57,7 +58,7 @@ final class InvoicePaymentController extends Controller
         return Inertia::render('public/invoice-payment', [
             'invoice' => $this->present($invoice),
             'school' => $this->school(),
-            'methods' => $this->availableMethods(),
+            'methods' => $invoice->currency === 'PHP' ? $this->availableMethods() : [],
             'paid' => $this->balances->remainingCentavosFor($invoice) <= 0,
         ]);
     }
@@ -65,6 +66,10 @@ final class InvoicePaymentController extends Controller
     public function checkout(Request $request, string $slug, string $token): SymfonyRedirect
     {
         $invoice = $this->resolve($token);
+
+        if ($invoice->currency !== 'PHP') {
+            return back()->with('error', 'Online checkout is not available in this currency. Contact the organisation for payment instructions.');
+        }
 
         // A public POST that costs an outbound API call each time. Throttled
         // by token so one document cannot be used to hammer the gateway.
@@ -94,7 +99,7 @@ final class InvoicePaymentController extends Controller
             $session = $this->gateways->driver($provider)->createCheckout(
                 $setting,
                 $invoice,
-                Money::fromCentavos($outstanding),
+                Money::fromCentavos($outstanding, $invoice->currency),
                 new CheckoutUrls(
                     success: route('public.pay.return', ['slug' => $slug, 'token' => $token]),
                     cancel: route('public.pay.show', ['slug' => $slug, 'token' => $token]),
@@ -126,7 +131,7 @@ final class InvoicePaymentController extends Controller
         return Inertia::render('public/invoice-payment', [
             'invoice' => $this->present($invoice),
             'school' => $this->school(),
-            'methods' => $this->availableMethods(),
+            'methods' => $invoice->currency === 'PHP' ? $this->availableMethods() : [],
             'paid' => $settled,
             'justReturned' => true,
         ]);
@@ -162,6 +167,8 @@ final class InvoicePaymentController extends Controller
     private function present(Invoice $invoice): array
     {
         return [
+            'currency' => $invoice->currency,
+            'currency_display' => app(InvoicePdf::class)->metadata($invoice)['currency_display'] ?? 'code',
             'number' => $invoice->number,
             'issue_date' => $invoice->issue_date->toDateString(),
             'due_date' => $invoice->due_date?->toDateString(),

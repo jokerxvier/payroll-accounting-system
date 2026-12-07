@@ -379,6 +379,33 @@ describe('PaymentForm', () => {
  * families; the reload behind it is the part most easily lost in that swap.
  */
 describe('choosing who paid', () => {
+    it('preselects the contact without resetting a later choice on the invoice reload', () => {
+        const contacts = [...CONTACTS, { id: 2, name: 'Ana Reyes', tin: null }];
+        const props = {
+            mode: { kind: 'create', type: 'receipt' } as const,
+            initialContactId: 1,
+            contactOptions: contacts,
+            cashAccountOptions: CASH_ACCOUNTS,
+            outstandingInvoices: OUTSTANDING,
+        };
+        const { rerender } = render(<PaymentForm {...props} />);
+
+        expect(screen.getByLabelText('Received from')).toHaveTextContent(
+            'Dela Cruz Family',
+        );
+        chooseContact(/Ana Reyes/);
+        fireEvent.change(screen.getByLabelText('Amount'), {
+            target: { value: '1500' },
+        });
+
+        rerender(<PaymentForm {...props} outstandingInvoices={[]} />);
+
+        expect(screen.getByLabelText('Received from')).toHaveTextContent(
+            'Ana Reyes',
+        );
+        expect(screen.getByLabelText('Amount')).toHaveValue('1500');
+    });
+
     it('searches the register rather than listing it', () => {
         renderForm();
 

@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Actions\Accounting\ApplyContactImport;
 use App\Exports\ContactExport;
 use App\Exports\ContactTemplateExport;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
+use App\Models\Pas\School;
 use App\Models\User;
 use Database\Seeders\AccountingCatalogSeeder;
 use Illuminate\Http\UploadedFile;
@@ -279,6 +281,70 @@ it('refuses a stale preview token', function () {
     $this->actingAs($this->actor)
         ->post('/admin/contacts/import/confirm/not-the-token')
         ->assertSessionHasErrors('token');
+
+    expect(Contact::query()->count())->toBe(1);
+});
+
+it('refuses a contact import after switching organisations', function (): void {
+    $this->actor = User::factory()->withoutLmsMirror()->create()->refresh();
+    $this->actor->syncRoles(['platform-admin']);
+    $original = School::current();
+    $other = School::factory()->create();
+    previewContacts([['C-0002', 'Private Customer', 'yes', 'no', '', '']]);
+    $token = session('contact_import.token');
+
+    $this->actingAs($this->actor)->post(route('admin.schools.switch', $other))->assertRedirect();
+    $this->post('/admin/contacts/import/confirm/'.$token)->assertSessionHasErrors('token');
+
+    expect(Contact::withoutGlobalScopes()->where('code', 'C-0002')->exists())->toBeFalse()
+        ->and(Contact::withoutGlobalScopes()->where('school_id', $original->id)->count())->toBe(1)
+        ->and(session('contact_import'))->toBeNull();
+});
+
+it('hides an import preview from a different organisation', function (): void {
+    $this->actor = User::factory()->withoutLmsMirror()->create()->refresh();
+    $this->actor->syncRoles(['platform-admin']);
+    $other = School::factory()->create();
+    previewContacts([['C-0002', 'Private Customer', 'yes', 'no', '', '']]);
+
+    $this->actingAs($this->actor)->post(route('admin.schools.switch', $other));
+    $this->get('/admin/contacts/import')->assertOk()->assertInertia(fn ($page) => $page
+        ->where('parsed', null)->where('token', null)->where('sourceFilename', null));
+});
+
+it('revalidates the organisation of cached account associations before applying contacts', function (): void {
+    $school = School::current();
+    $other = School::factory()->create();
+    $foreignAccount = ChartOfAccount::factory()->create(['school_id' => $other->id, 'type' => ChartOfAccount::TYPE_ASSET]);
+    previewContacts([['C-0002', 'Private Customer', 'yes', 'no', '', '']]);
+    $parsed = session('contact_import.parsed');
+    $parsed[0]['attributes']['receivable_account_id'] = $foreignAccount->id;
+
+    expect(fn () => app(ApplyContactImport::class)->execute($parsed, $school->id))
+        ->toThrow(DomainException::class)
+        ->and(Contact::query()->where('code', 'C-0002')->exists())->toBeFalse();
+});
+
+it('requires the preview organisation when applying an import directly', function (bool $missingTenant): void {
+    $school = School::current();
+    if ($missingTenant) {
+        School::forgetCurrent();
+    } else {
+        School::factory()->create()->makeCurrent();
+    }
+
+    expect(fn () => app(ApplyContactImport::class)->execute([], $school->id))
+        ->toThrow(DomainException::class, 'selected organisation');
+})->with([true, false]);
+
+it('rolls back the file when a cached account changed after preview', function (): void {
+    previewContacts([
+        ['C-0002', 'First customer', 'yes', 'no', '', ''],
+        ['C-0003', 'Second customer', 'yes', 'no', '', '', '', '', '1100'],
+    ]);
+    ChartOfAccount::query()->where('code', '1100')->update(['type' => ChartOfAccount::TYPE_EXPENSE]);
+
+    confirmContacts()->assertSessionHasErrors('file');
 
     expect(Contact::query()->count())->toBe(1);
 });

@@ -104,6 +104,7 @@ export interface OutstandingPayerRow {
     students: string[];
     invoiced_centavos: number;
     paid_centavos: number;
+    credited_centavos: number;
     outstanding_centavos: number;
     oldest_due_date: string | null;
     days_overdue: number;
@@ -123,6 +124,8 @@ export interface ReceivablesSummaryProps {
     as_of: string;
     invoiced_centavos: number;
     collected_centavos: number;
+    credited_centavos: number;
+    available_credit_centavos: number;
     outstanding_centavos: number;
     overdue_centavos: number;
     aging: AgingBucket[];

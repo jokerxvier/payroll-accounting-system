@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Actions\Accounting;
 
 use App\Imports\ContactImport;
+use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
+use App\Models\Pas\School;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -36,8 +38,11 @@ final class ApplyContactImport
      *
      * @throws DomainException When any row still carries an error.
      */
-    public function execute(array $parsed): array
+    public function execute(array $parsed, int $schoolId): array
     {
+        if (School::current()?->id !== $schoolId) {
+            throw new DomainException('The contact preview does not belong to the selected organisation.');
+        }
         $withErrors = array_filter(
             $parsed,
             static fn (array $row): bool => ! empty($row['errors']),
@@ -51,7 +56,8 @@ final class ApplyContactImport
             ));
         }
 
-        return DB::transaction(function () use ($parsed): array {
+        return DB::transaction(function () use ($parsed, $schoolId): array {
+            School::query()->whereKey($schoolId)->lockForUpdate()->firstOrFail();
             $created = 0;
             $updated = 0;
             $unchanged = 0;
@@ -68,10 +74,13 @@ final class ApplyContactImport
                     continue;
                 }
 
+                $this->validateAccounts($attributes, $schoolId);
+
                 if ($action === 'create') {
                     Contact::create([
                         'code' => $row['code'],
                         ...$attributes,
+                        'school_id' => $schoolId,
                     ]);
                     $created++;
 
@@ -84,7 +93,7 @@ final class ApplyContactImport
                     continue;
                 }
 
-                $contact = Contact::query()->find($contactId);
+                $contact = Contact::query()->where('school_id', $schoolId)->lockForUpdate()->find($contactId);
 
                 if ($contact === null) {
                     // Deleted between preview and confirm. Skipped rather than
@@ -94,7 +103,7 @@ final class ApplyContactImport
                     continue;
                 }
 
-                $contact->update($attributes);
+                $contact->update([...$attributes, 'school_id' => $schoolId]);
                 $updated++;
             }
 
@@ -104,5 +113,22 @@ final class ApplyContactImport
                 'unchanged' => $unchanged,
             ];
         });
+    }
+
+    /** @param array<string, mixed> $attributes */
+    private function validateAccounts(array $attributes, int $schoolId): void
+    {
+        foreach (['receivable_account_id' => ChartOfAccount::TYPE_ASSET, 'payable_account_id' => ChartOfAccount::TYPE_LIABILITY] as $field => $type) {
+            $accountId = $attributes[$field] ?? null;
+            if ($accountId === null) {
+                continue;
+            }
+            $account = is_int($accountId)
+                ? ChartOfAccount::query()->where('school_id', $schoolId)->lockForUpdate()->find($accountId)
+                : null;
+            if ($account === null || $account->type !== $type) {
+                throw new DomainException('A contact account changed or does not belong to this organisation. Preview the worksheet again.');
+            }
+        }
     }
 }

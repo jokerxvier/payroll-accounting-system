@@ -7,11 +7,24 @@ use App\Jobs\Payroll\RenderPayslipPdfJob;
 use App\Models\Pas\PayrollRun;
 use App\Models\Pas\Payslip;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    useLmsSqliteMirror();
+    Schema::create('sm_staffs', function (Blueprint $table): void {
+        $table->id();
+        $table->string('full_name')->nullable();
+        $table->string('staff_no')->nullable();
+        $table->string('email')->nullable();
+    });
+});
 
 function authBulkPdfsAs(string $role): User
 {
@@ -46,7 +59,7 @@ it('build endpoint dispatches one RenderPayslipPdfJob per payslip in a Bus batch
 it('build endpoint short-circuits when the run has no payslips', function () {
     Bus::fake();
     $user = authBulkPdfsAs('super-admin');
-    $run = PayrollRun::factory()->create();
+    $run = PayrollRun::factory()->computed()->create();
 
     $this->actingAs($user)
         ->post('/admin/payroll-runs/'.$run->id.'/bulk-pdfs')
@@ -71,9 +84,10 @@ it('download endpoint streams the assembled zip when the run has one', function 
     $run = PayrollRun::factory()->computed()->create();
 
     // Pretend the action has already assembled a zip for this run.
-    Storage::put($run->id.'/payslips.zip', 'PK\x03\x04 fake zip body');
+    $path = BuildBulkPayslipsZipAction::artefactPath($run, (string) Str::uuid());
+    Storage::put($path, 'PK\x03\x04 fake zip body');
     $run->forceFill([
-        'bulk_pdf_zip_path' => $run->id.'/payslips.zip',
+        'bulk_pdf_zip_path' => $path,
         'bulk_pdf_built_at' => now(),
     ])->save();
 
@@ -120,7 +134,8 @@ it('download endpoint is forbidden for auditor and employee', function (string $
         ->assertForbidden();
 })->with(['auditor', 'employee']);
 
-it('show payload includes has_bulk_pdf flag', function () {
+it('show payload includes has_bulk_pdf only for a current stored artefact', function () {
+    Storage::fake();
     $user = authBulkPdfsAs('super-admin');
     $run = PayrollRun::factory()->computed()->create();
 
@@ -131,7 +146,9 @@ it('show payload includes has_bulk_pdf flag', function () {
                 ->where('run.has_bulk_pdf', false),
         );
 
-    $run->forceFill(['bulk_pdf_zip_path' => 'foo.zip', 'bulk_pdf_built_at' => now()])->save();
+    $path = BuildBulkPayslipsZipAction::artefactPath($run, (string) Str::uuid());
+    Storage::put($path, 'fake zip');
+    $run->forceFill(['bulk_pdf_zip_path' => $path, 'bulk_pdf_built_at' => now()])->save();
 
     $this->actingAs($user)
         ->get('/admin/payroll-runs/'.$run->id)
@@ -145,17 +162,24 @@ it('action assembleZip stamps the run with the artefact path on success', functi
     Storage::fake();
     $run = PayrollRun::factory()->computed()->create();
 
-    $tempDir = BuildBulkPayslipsZipAction::tempDir($run);
-    Storage::put($tempDir.'/staff-1.pdf', '%PDF-1.4 fake one');
-    Storage::put($tempDir.'/staff-2.pdf', '%PDF-1.4 fake two');
+    $slips = Payslip::factory()->count(2)->for($run, 'payrollRun')->create();
+    $build = (string) Str::uuid();
+    $tempDir = BuildBulkPayslipsZipAction::tempDir($run, $build);
+    foreach ($slips as $slip) {
+        $bytes = '%PDF-1.4 fake '.$slip->id;
+        Storage::put($tempDir.'/'.$slip->id.'.pdf', $bytes);
+        Storage::put($tempDir.'/'.$slip->id.'.json', json_encode([
+            'filename' => 'staff-'.$slip->id.'.pdf', 'sha256' => hash('sha256', $bytes),
+        ], JSON_THROW_ON_ERROR));
+    }
 
-    BuildBulkPayslipsZipAction::assembleZip($run);
+    BuildBulkPayslipsZipAction::assembleZip($run, $run->school_id, $run->calculation_revision,
+        $run->pay_period_revision, $build, $run->status, $slips->modelKeys());
 
     $run->refresh();
-    expect($run->bulk_pdf_zip_path)->toBe(BuildBulkPayslipsZipAction::artefactPath($run))
+    expect($run->bulk_pdf_zip_path)->toBe(BuildBulkPayslipsZipAction::artefactPath($run, $build))
         ->and($run->bulk_pdf_built_at)->not->toBeNull()
         ->and(Storage::exists($run->bulk_pdf_zip_path))->toBeTrue();
 
-    // Per-job temp dir is cleaned up after the zip lands.
     expect(Storage::files($tempDir))->toBe([]);
 });

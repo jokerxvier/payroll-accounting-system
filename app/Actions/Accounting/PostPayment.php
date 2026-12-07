@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace App\Actions\Accounting;
 
 use App\Exceptions\ClosedAccountingPeriodException;
+use App\Models\Pas\CreditNote;
+use App\Models\Pas\CreditNoteAllocation;
+use App\Models\Pas\Invoice;
 use App\Models\Pas\Payment;
+use App\Models\Pas\School;
+use App\Services\Accounting\CreditNoteHistory;
 use App\Services\Accounting\InvoiceBalanceService;
 use App\Services\Accounting\PaymentPostingService;
+use App\Services\OrganisationCurrency;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -56,6 +62,32 @@ final class PostPayment
         }
 
         return DB::transaction(function () use ($payment, $actorUserId): Payment {
+            if (School::current()?->id !== $payment->school_id) {
+                throw new DomainException('The payment does not belong to the selected organisation.');
+            }
+            OrganisationCurrency::lock($payment->school_id);
+            $payment = Payment::query()->where('school_id', $payment->school_id)->lockForUpdate()->findOrFail($payment->id);
+            if (! $payment->isDraft()) {
+                throw new DomainException('This payment has already changed. Reload before posting.');
+            }
+            $allocated = 0;
+            foreach ($payment->allocations()->orderBy('invoice_id')->lockForUpdate()->get() as $allocation) {
+                $invoice = Invoice::query()->where('school_id', $payment->school_id)->lockForUpdate()->findOrFail($allocation->invoice_id);
+                if (! $invoice->isIssued() || $invoice->contact_id !== $payment->contact_id
+                    || $invoice->currency !== $payment->currency
+                    || $invoice->type !== ($payment->isReceipt() ? Invoice::TYPE_SALES : Invoice::TYPE_PURCHASE)
+                    || $allocation->amount_centavos <= 0
+                    || $allocation->amount_centavos > $this->balances->remainingCentavosFor($invoice)) {
+                    throw new DomainException('An allocated invoice changed or no longer has enough outstanding balance. Review this payment before posting.');
+                }
+                if (CreditNote::query()->where('source_invoice_id', $invoice->id)->whereIn('status', ['approved', 'voided'])->lockForUpdate()->first(['id']) !== null || CreditNoteAllocation::query()->where('invoice_id', $invoice->id)->lockForUpdate()->first(['id']) !== null) {
+                    app(CreditNoteHistory::class)->assertDateNotBeforeActivity($invoice, $payment->payment_date);
+                }
+                $allocated += $allocation->amount_centavos;
+            }
+            if ($allocated !== $payment->allocated_centavos || $allocated > $payment->amount_centavos) {
+                throw new DomainException('The payment allocations no longer match its amount. Review the payment.');
+            }
             $payment->forceFill([
                 'status' => Payment::STATUS_POSTED,
                 'posted_at' => now(),

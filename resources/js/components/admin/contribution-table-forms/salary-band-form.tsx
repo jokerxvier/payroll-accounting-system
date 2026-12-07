@@ -130,13 +130,13 @@ export function SalaryBandForm({
                     <TableHeader>
                         <TableRow className="bg-muted/40 hover:bg-muted/40">
                             <TableHead className="w-[120px] text-xs tracking-wide text-muted-foreground uppercase">
-                                Lower (₱)
+                                Lower (PHP)
                             </TableHead>
                             <TableHead className="w-[160px] text-xs tracking-wide text-muted-foreground uppercase">
-                                Upper (₱)
+                                Upper (PHP)
                             </TableHead>
                             <TableHead className="w-[120px] text-xs tracking-wide text-muted-foreground uppercase">
-                                MSC (₱)
+                                MSC (PHP)
                             </TableHead>
                             <TableHead className="w-[120px] text-xs tracking-wide text-muted-foreground uppercase">
                                 EE share

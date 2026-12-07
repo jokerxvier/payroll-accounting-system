@@ -11,6 +11,7 @@ import {
     Upload,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -95,7 +96,7 @@ export default function ContactImportPage({
         <>
             <Head title="Import contacts" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Import contacts"
@@ -298,7 +299,7 @@ export default function ContactImportPage({
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
         </>
     );
 }

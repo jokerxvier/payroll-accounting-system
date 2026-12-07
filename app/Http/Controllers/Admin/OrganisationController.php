@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Organisation\UpdateOrganisationSettings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\OrganisationRequest;
 use App\Models\Pas\School;
+use App\Services\OrganisationCurrency;
 use App\Services\SchoolLogo;
+use App\Services\Statutory\OrganisationContributionSettings;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -54,20 +57,34 @@ final class OrganisationController extends Controller
         $this->authorizeAccess();
 
         $school = $this->currentSchool();
+        abort_if($school === null, 404);
 
         return Inertia::render('admin/organisation/index', [
             'organisation' => [
-                'name' => $school?->name,
-                'registered_name' => $school?->registered_name,
-                'tin' => $school?->tin,
-                'business_address' => $school?->business_address,
-                'email' => $school?->email,
+                'name' => $school->name,
+                'registered_name' => $school->registered_name,
+                'tin' => $school->tin,
+                'business_address' => $school->business_address,
+                'email' => $school->email,
                 'logo_url' => $this->logos->url($school),
+                'base_currency' => $school->base_currency,
+                'currency_display' => $school->currency_display,
+                'currency_locked' => $school->currency_locked_at !== null || app(OrganisationCurrency::class)->hasMonetaryData($school),
             ],
+            'contribution_settings' => app(OrganisationContributionSettings::class)->forSchool($school),
         ]);
     }
 
-    public function update(OrganisationRequest $request): RedirectResponse
+    public function legacyEdit(): RedirectResponse
+    {
+        $this->authorizeAccess();
+
+        abort_if($this->currentSchool() === null, 404);
+
+        return to_route('admin.organisation.edit', status: 301);
+    }
+
+    public function update(OrganisationRequest $request, UpdateOrganisationSettings $update): RedirectResponse
     {
         $this->authorizeAccess();
 
@@ -75,28 +92,9 @@ final class OrganisationController extends Controller
 
         abort_if($school === null, 404);
 
-        $data = $request->validated();
+        $update->execute($school, $request->validated(), (int) $request->user()?->id, $request->file('logo'));
 
-        $school->fill([
-            'registered_name' => $data['registered_name'] ?? null,
-            'tin' => $data['tin'] ?? null,
-            'business_address' => $data['business_address'] ?? null,
-            'email' => $data['email'] ?? null,
-        ]);
-
-        // Order matters: a new file replaces whatever is there, and a removal
-        // only applies when no replacement was sent — otherwise ticking remove
-        // and choosing a file at once would delete the one just uploaded.
-        if ($request->hasFile('logo')) {
-            $school->logo_path = $this->logos->store($school, $request->file('logo'));
-        } elseif ($request->boolean('remove_logo')) {
-            $this->logos->clear($school);
-            $school->logo_path = null;
-        }
-
-        $school->save();
-
-        return back()->with('success', 'Organisation details saved.');
+        return to_route('admin.organisation.edit')->with('success', 'Organization details saved.');
     }
 
     private function authorizeAccess(): void

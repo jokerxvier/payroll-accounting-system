@@ -5,6 +5,7 @@ import { PrintButton } from '@/components/admin/print-button';
 import { ReportExportMenu } from '@/components/admin/report-export-menu';
 import { StatementTable } from '@/components/admin/statement-table';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -211,7 +212,7 @@ export default function BalanceSheetReport({
         <>
             <Head title="Balance sheet" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="FINANCIAL REPORTS"
                     title="Balance sheet"
@@ -385,7 +386,7 @@ export default function BalanceSheetReport({
                         </p>
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
         </>
     );
 }

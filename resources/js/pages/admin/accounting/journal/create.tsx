@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { JournalEntryForm } from '@/components/admin/journal-entry-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,7 +19,7 @@ export default function JournalCreate({ accountOptions }: Props) {
         <>
             <Head title="New journal entry" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="New journal entry"
@@ -37,7 +38,7 @@ export default function JournalCreate({ accountOptions }: Props) {
                     mode={{ kind: 'create' }}
                     accountOptions={accountOptions}
                 />
-            </div>
+            </PageContainer>
         </>
     );
 }

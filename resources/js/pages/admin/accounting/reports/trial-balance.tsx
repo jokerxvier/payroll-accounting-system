@@ -3,6 +3,7 @@ import { CheckCircle2, TriangleAlert } from 'lucide-react';
 import { CutoverNote } from '@/components/admin/cutover-note';
 import { ReportExportMenu } from '@/components/admin/report-export-menu';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -83,7 +84,7 @@ export default function TrialBalanceReport({
         <>
             <Head title="Trial balance" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="FINANCIAL REPORTS"
                     title="Trial balance"
@@ -419,7 +420,7 @@ export default function TrialBalanceReport({
                         </div>
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
         </>
     );
 }

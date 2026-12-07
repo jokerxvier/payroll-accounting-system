@@ -14,6 +14,7 @@ use App\Models\Pas\RecurringInvoicePeriod;
 use App\Models\Pas\School;
 use App\Models\Pas\TaxRate;
 use App\Services\Accounting\InvoiceBillingRules;
+use App\Services\OrganisationCurrency;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -40,8 +41,8 @@ use Throwable;
 final class GenerateDueInvoices
 {
     /**
-     * More than a year of arrears is a misconfiguration rather than catch-up,
-     * and hundreds of drafts would bury the ones that matter.
+     * Bound each run to twelve billing periods, regardless of their cadence,
+     * so a long backlog cannot create hundreds of drafts at once.
      */
     private const MAX_PERIODS_PER_RUN = 12;
 
@@ -104,69 +105,81 @@ final class GenerateDueInvoices
         ?CarbonImmutable $floor,
         bool $dryRun,
     ): int {
-        $reason = $this->cannotGenerate($schedule);
-
-        if ($reason !== null) {
-            // Not an exception: a payer who stopped being a customer is an
-            // ordinary state of the world, not a bug. Recorded where an
-            // operator will see it, and the run carries on.
-            $this->recordSkip($schedule, $reason);
-
-            return 0;
-        }
-
-        // Where this schedule has got to. Derived from the claims rather than
-        // from `next_run_on`, so a cursor edited by hand still cannot re-bill
-        // a period that has already been billed.
-        $startIndex = $schedule->periods()->count();
         $made = 0;
 
         for ($offset = 0; $offset < self::MAX_PERIODS_PER_RUN; $offset++) {
-            $index = $startIndex + $offset;
-            $issueDate = $schedule->issueDateForPeriod($index);
+            $generated = DB::transaction(fn (): ?bool => $this->generateNextPeriod(
+                $schedule,
+                $on,
+                $floor,
+                $dryRun,
+                $dryRun ? $offset : 0,
+            ));
 
-            if ($issueDate->greaterThan($on)) {
+            if ($generated === null) {
                 break;
             }
 
-            if ($schedule->endsBefore($issueDate)) {
-                // Nothing left to bill. Retire it rather than re-selecting it
-                // every night to do nothing.
-                if (! $dryRun) {
-                    $schedule->forceFill(['is_active' => false])->save();
-                }
-
-                break;
-            }
-
-            // A draft backdated into a closed month, or before the school's
-            // books opened, can never be approved — it would sit in the list
-            // forever with nothing saying why. Claim the period so it is not
-            // retried every night, but raise nothing.
-            if ($floor !== null && $issueDate->lessThan($floor)) {
-                if (! $dryRun) {
-                    $this->claim($schedule, $issueDate, sprintf(
-                        'No invoice raised: %s is before this school\'s books opened, so the draft could never have been approved.',
-                        $issueDate->toFormattedDateString(),
-                    ));
-                    $this->passOver($schedule, $index);
-                }
-
-                continue;
-            }
-
-            if ($dryRun) {
-                $made++;
-
-                continue;
-            }
-
-            if ($this->raise($schedule, $issueDate, $index)) {
-                $made++;
-            }
+            $made += (int) $generated;
         }
 
         return $made;
+    }
+
+    /** Null stops this schedule; false consumes a period without an invoice. */
+    private function generateNextPeriod(
+        RecurringInvoice $schedule,
+        CarbonImmutable $on,
+        ?CarbonImmutable $floor,
+        bool $dryRun,
+        int $previewOffset,
+    ): ?bool {
+        // The update action takes this same lock before checking for claims.
+        // Re-read cadence and template under it so an edit cannot race billing.
+        OrganisationCurrency::lock($schedule->school_id);
+        $current = RecurringInvoice::query()->whereKey($schedule->id)->lockForUpdate()->first();
+        if ($current === null || ! $current->is_active) {
+            return null;
+        }
+        $current->setRelation('lines', $current->lines()->lockForUpdate()->get());
+
+        $reason = $this->cannotGenerate($current);
+        if ($reason !== null) {
+            if (! $dryRun) {
+                $this->recordSkip($current, $reason);
+            }
+
+            return null;
+        }
+
+        // Count current claims, not an outer transaction's older read snapshot.
+        $claimedPeriodIds = $current->periods()->lockForUpdate()->pluck('id')->all();
+        $index = count($claimedPeriodIds) + $previewOffset;
+        $issueDate = $current->issueDateForPeriod($index);
+        if ($issueDate->greaterThan($on)) {
+            return null;
+        }
+        if ($current->endsBefore($issueDate)) {
+            if (! $dryRun) {
+                $current->forceFill(['is_active' => false])->save();
+            }
+
+            return null;
+        }
+
+        if ($floor !== null && $issueDate->lessThan($floor)) {
+            if (! $dryRun) {
+                $this->claim($current, $issueDate, sprintf(
+                    'No invoice raised: %s is before this school\'s books opened, so the draft could never have been approved.',
+                    $issueDate->toFormattedDateString(),
+                ));
+                $this->passOver($current, $index);
+            }
+
+            return false;
+        }
+
+        return $dryRun || $this->raise($current, $issueDate, $index);
     }
 
     /**

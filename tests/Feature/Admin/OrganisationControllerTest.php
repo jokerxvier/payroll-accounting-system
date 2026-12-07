@@ -9,7 +9,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
 /*
- * /admin/organisation — a school's own letterhead.
+ * /admin/organization — a school's own letterhead.
  *
  * This is the app's FIRST persisted upload. Everything that came before
  * (employee bulk edit, opening balances) parses a spreadsheet and discards it,
@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Storage;
  *  - PNG and JPEG only. An SVG is a script-bearing document; accepting one
  *    from a form and serving it back is stored XSS.
  *  - A blank file input means "keep the current logo", never "clear it".
- *  - Replacing deletes what it replaced, so the disk does not accumulate.
+ *  - Replacing preserves earlier logos for issued documents.
  *  - One school's upload never lands in another's folder.
  */
 
@@ -48,10 +48,49 @@ function pngUpload(string $name = 'logo.png'): UploadedFile
 /* ── The gate ───────────────────────────────────────────────────────── */
 
 it('lets a school super admin edit its own identity', function (): void {
+    expect(route('admin.organisation.edit', absolute: false))->toBe('/admin/organization');
+    expect(route('admin.organisation.update', absolute: false))->toBe('/admin/organization');
+
     $this->actingAs(organisationAuthAs('super-admin'))
-        ->get(route('admin.organisation.edit'))
+        ->get('/admin/organization')
         ->assertOk();
 });
+
+it('redirects the old organization address after authorization', function (): void {
+    $this->actingAs(organisationAuthAs('super-admin'))
+        ->get('/admin/organisation')
+        ->assertStatus(301)
+        ->assertRedirect(route('admin.organisation.edit'));
+});
+
+it('requires authentication for either organization address', function (string $path): void {
+    $this->get($path)->assertRedirect(route('login'));
+    $this->patch($path, ['registered_name' => 'Unauthorized change'])
+        ->assertRedirect(route('login'));
+})->with(['/admin/organization', '/admin/organisation']);
+
+it('preserves denied roles on both organization addresses', function (string $path): void {
+    $name = $this->school->registered_name;
+
+    $this->actingAs(organisationAuthAs('accountant'))->get($path)->assertForbidden();
+    $this->patch($path, ['registered_name' => 'Unauthorized change'])->assertForbidden();
+
+    expect($this->school->refresh()->registered_name)->toBe($name);
+})->with(['/admin/organization', '/admin/organisation']);
+
+it('saves through either organization address and returns to the canonical page', function (string $path): void {
+    $this->actingAs(organisationAuthAs('super-admin'))
+        ->from($path)
+        ->post($path, [
+            '_method' => 'patch',
+            'registered_name' => 'Updated School Name',
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('admin.organisation.edit'))
+        ->assertSessionHas('success', 'Organization details saved.');
+
+    expect($this->school->refresh()->registered_name)->toBe('Updated School Name');
+})->with(['/admin/organization', '/admin/organisation']);
 
 it('refuses an accountant', function (): void {
     // The letterhead is the same trust level as the merchant credentials
@@ -142,7 +181,7 @@ it('deletes the old file when a logo is replaced', function (): void {
     $second = $this->school->refresh()->logo_path;
 
     expect($second)->not->toBe($first);
-    Storage::disk(SchoolLogo::DISK)->assertMissing($first);
+    Storage::disk(SchoolLogo::DISK)->assertExists($first);
     Storage::disk(SchoolLogo::DISK)->assertExists($second);
 });
 
@@ -177,7 +216,7 @@ it('removes the logo when asked explicitly', function (): void {
     ]);
 
     expect($this->school->refresh()->logo_path)->toBeNull();
-    Storage::disk(SchoolLogo::DISK)->assertMissing($stored);
+    Storage::disk(SchoolLogo::DISK)->assertExists($stored);
 });
 
 it('lets an upload win over a removal ticked in the same submit', function (): void {

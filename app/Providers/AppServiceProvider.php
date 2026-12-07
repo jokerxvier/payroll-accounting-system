@@ -7,14 +7,19 @@ use App\Models\Pas\AccountingPeriod;
 use App\Models\Pas\Allowance;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
+use App\Models\Pas\ContactStatement;
+use App\Models\Pas\CreditNote;
+use App\Models\Pas\Currency;
 use App\Models\Pas\DeductionType;
 use App\Models\Pas\EmployeeAllowance;
 use App\Models\Pas\EmployeeDeduction;
 use App\Models\Pas\EmployeeLoan;
 use App\Models\Pas\EmployeeProfile;
 use App\Models\Pas\Invoice;
+use App\Models\Pas\InvoiceAttachment;
 use App\Models\Pas\JournalEntry;
 use App\Models\Pas\Payment;
+use App\Models\Pas\PaymentAcknowledgement;
 use App\Models\Pas\PaymentGatewaySetting;
 use App\Models\Pas\PayPeriod;
 use App\Models\Pas\PayrollAdjustment;
@@ -33,13 +38,18 @@ use App\Policies\Pas\AccountingPeriodPolicy;
 use App\Policies\Pas\AllowancePolicy;
 use App\Policies\Pas\ChartOfAccountPolicy;
 use App\Policies\Pas\ContactPolicy;
+use App\Policies\Pas\ContactStatementPolicy;
+use App\Policies\Pas\CreditNotePolicy;
+use App\Policies\Pas\CurrencyPolicy;
 use App\Policies\Pas\DeductionTypePolicy;
 use App\Policies\Pas\EmployeeAllowancePolicy;
 use App\Policies\Pas\EmployeeDeductionPolicy;
 use App\Policies\Pas\EmployeeLoanPolicy;
 use App\Policies\Pas\EmployeeProfilePolicy;
+use App\Policies\Pas\InvoiceAttachmentPolicy;
 use App\Policies\Pas\InvoicePolicy;
 use App\Policies\Pas\JournalEntryPolicy;
+use App\Policies\Pas\PaymentAcknowledgementPolicy;
 use App\Policies\Pas\PaymentGatewaySettingPolicy;
 use App\Policies\Pas\PaymentPolicy;
 use App\Policies\Pas\PayPeriodPolicy;
@@ -164,6 +174,7 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function registerPolicies(): void
     {
+        Gate::policy(Currency::class, CurrencyPolicy::class);
         Gate::policy(EmployeeProfile::class, EmployeeProfilePolicy::class);
         Gate::policy(StatutoryContribution::class, StatutoryContributionPolicy::class);
 
@@ -198,10 +209,14 @@ class AppServiceProvider extends ServiceProvider
 
         // Phase 5 Slice 5 — invoices and the serials they draw from.
         Gate::policy(Invoice::class, InvoicePolicy::class);
+        Gate::policy(InvoiceAttachment::class, InvoiceAttachmentPolicy::class);
+        Gate::policy(CreditNote::class, CreditNotePolicy::class);
         Gate::policy(RecurringInvoice::class, RecurringInvoicePolicy::class);
 
         // Phase 5 Slice 7 — payments and allocation.
         Gate::policy(Payment::class, PaymentPolicy::class);
+        Gate::policy(PaymentAcknowledgement::class, PaymentAcknowledgementPolicy::class);
+        Gate::policy(ContactStatement::class, ContactStatementPolicy::class);
 
         // Week 8 — real-time gross-to-net preview. Class-level Gate (no
         // underlying model), so it lives outside Gate::policy() registrations.

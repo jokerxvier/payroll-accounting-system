@@ -49,7 +49,9 @@ final class PaymentPostingService
     public function post(Payment $payment, ?int $actorUserId): JournalEntry
     {
         if ($payment->journal_entry_id !== null) {
-            $existing = JournalEntry::query()->find($payment->journal_entry_id);
+            $existing = JournalEntry::query()->where('school_id', $payment->school_id)
+                ->when(DB::transactionLevel() > 0, fn ($query) => $query->lockForUpdate())
+                ->find($payment->journal_entry_id);
 
             if ($existing !== null) {
                 return $existing;
@@ -147,16 +149,48 @@ final class PaymentPostingService
             }
 
             if ($allocated > 0) {
-                $control = $this->controlAccounts->resolve($payment->contact, $isReceipt);
-
-                JournalEntryLine::create([
-                    'journal_entry_id' => $entry->getKey(),
-                    'line_number' => $lineNumber++,
-                    'account_id' => $control->getKey(),
-                    'debit_centavos' => $isReceipt ? 0 : $allocated,
-                    'credit_centavos' => $isReceipt ? $allocated : 0,
-                    'description' => $description,
-                ]);
+                $controls = [];
+                // Every evidence read must be a current read. A caller may have
+                // established a MySQL repeatable-read snapshot before obtaining
+                // the school lock; ordinary eager loads could miss a new posting.
+                $allocations = $payment->allocations()->where('school_id', $payment->school_id)
+                    ->orderBy('invoice_id')->lockForUpdate()->get();
+                foreach ($allocations as $allocation) {
+                    $invoice = $allocation->invoice()->where('school_id', $payment->school_id)
+                        ->lockForUpdate()->first() ?? throw new DomainException('An allocated invoice is missing.');
+                    $original = $invoice->journalEntry()->where('school_id', $payment->school_id)->lockForUpdate()->first();
+                    if ($invoice->journal_entry_id !== null && $original === null) {
+                        throw new DomainException('An allocated invoice posting is missing.');
+                    }
+                    if ($original !== null && (! $original->isPosted() || $original->hasBeenReversed())) {
+                        throw new DomainException('An allocated invoice posting has been reversed or is not posted.');
+                    }
+                    if ($original !== null) {
+                        $controlLine = $original->lines()->where('school_id', $payment->school_id)
+                            ->where('line_number', 1)->lockForUpdate()->first()
+                            ?? throw new DomainException('The original invoice control account evidence is missing.');
+                        $controlId = $controlLine->account_id;
+                    } else {
+                        // Imported legacy documents without an original posting
+                        // retain the existing contact-control mapping behavior.
+                        $contact = $payment->contact()->where('school_id', $payment->school_id)->lockForUpdate()->first();
+                        $controlId = $this->controlAccounts->resolve($contact, $isReceipt)->id;
+                    }
+                    $controls[$controlId] = ($controls[$controlId] ?? 0) + $allocation->amount_centavos;
+                }
+                if (array_sum($controls) !== $allocated) {
+                    throw new DomainException('Payment allocations do not match the amount being posted.');
+                }
+                foreach ($controls as $controlId => $amount) {
+                    JournalEntryLine::create([
+                        'journal_entry_id' => $entry->getKey(),
+                        'line_number' => $lineNumber++,
+                        'account_id' => $controlId,
+                        'debit_centavos' => $isReceipt ? 0 : $amount,
+                        'credit_centavos' => $isReceipt ? $amount : 0,
+                        'description' => $description,
+                    ]);
+                }
             }
 
             if ($advance > 0) {

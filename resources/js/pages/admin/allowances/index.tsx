@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -84,7 +85,7 @@ export default function AllowancesIndex({ allowances }: Props) {
         <>
             <Head title="Allowances" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ADMIN"
                     title="Allowances"
@@ -245,7 +246,7 @@ export default function AllowancesIndex({ allowances }: Props) {
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}

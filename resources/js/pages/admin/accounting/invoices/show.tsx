@@ -4,6 +4,7 @@ import {
     Ban,
     Check,
     CheckCircle2,
+    Files,
     Link as LinkIcon,
     Mail,
     Pencil,
@@ -11,10 +12,14 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { BillAttachments } from '@/components/admin/bill-attachments';
+import { InvoiceEmailDialog } from '@/components/admin/invoice-email-dialog';
 import { InvoiceStatusBadge } from '@/components/admin/invoice-status-badge';
-import InputError from '@/components/input-error';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { RecordCurrency } from '@/components/record-currency';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -45,12 +50,17 @@ import {
 } from '@/components/ui/table';
 import { useClipboard } from '@/hooks/use-clipboard';
 import {
+    create as creditNoteCreate,
+    show as creditNoteShow,
+} from '@/routes/admin/credit-notes';
+import {
     approve as invoiceApprove,
     edit as invoiceEdit,
     index as invoiceIndex,
     payLink as invoicePayLink,
     print as invoicePrint,
-    send as invoiceSend,
+    reissue as invoiceReissue,
+    show as invoiceShow,
     // Wayfinder renames the `void` route export, because `void` is a
     // reserved word in JavaScript.
     voidMethod as invoiceVoid,
@@ -63,7 +73,18 @@ interface Props {
     invoice: InvoiceDetail;
 }
 
-export default function InvoiceShow({ invoice }: Props) {
+export default function InvoiceShow(props: Props) {
+    return (
+        <RecordCurrency
+            currency={props.invoice.currency}
+            display={props.invoice.currency_display}
+        >
+            <InvoiceShowContent {...props} />
+        </RecordCurrency>
+    );
+}
+
+function InvoiceShowContent({ invoice }: Props) {
     const [confirmingApprove, setConfirmingApprove] = useState(false);
     const [voiding, setVoiding] = useState(false);
     const [voidReason, setVoidReason] = useState('');
@@ -72,25 +93,6 @@ export default function InvoiceShow({ invoice }: Props) {
     const [copiedLink, setCopiedLink] = useState(false);
     const [, copyToClipboard] = useClipboard();
     const [sending, setSending] = useState(false);
-    /*
-     * The address the send goes to, seeded from what the record already knows:
-     * the one it last went to on a re-send, the payer's on file otherwise. It
-     * stays editable — a family may want this term's bill at a second address,
-     * and the contact record is deliberately not rewritten by sending.
-     */
-    const [recipient, setRecipient] = useState(
-        invoice.sent_to ?? invoice.contact?.email ?? '',
-    );
-    const [sendProcessing, setSendProcessing] = useState(false);
-    /*
-     * Why the dialog holds its own error rather than reading a flash: a
-     * refusal here is about the box the operator is looking at, and a toast
-     * that appears after the dialog has closed makes them reopen it, retype
-     * nothing, and guess. The server sends anything typing can fix as a
-     * validation error on `email`, which also keeps the dialog open.
-     */
-    const [sendError, setSendError] = useState<string | null>(null);
-
     const isSales = invoice.type === 'sales';
     const heading = invoice.number ?? `Draft ${isSales ? 'invoice' : 'bill'}`;
 
@@ -163,34 +165,6 @@ export default function InvoiceShow({ invoice }: Props) {
         );
     };
 
-    const handleSend = (): void => {
-        setSendProcessing(true);
-        setSendError(null);
-
-        router.post(
-            invoiceSend({ invoice: invoice.id }).url,
-            { email: recipient },
-            {
-                preserveScroll: true,
-                // The success toast is the server's sentence — it names the
-                // address the mail actually went to, which is the part worth
-                // reading back.
-                onSuccess: () => setSending(false),
-                onError: (errors) => {
-                    setSendError(errors.email ?? null);
-
-                    // Only when there is nothing to show beside the field.
-                    // Both at once says the same thing twice, in two places,
-                    // one of which disappears.
-                    if (!errors.email) {
-                        toast.error('Could not send this invoice.');
-                    }
-                },
-                onFinish: () => setSendProcessing(false),
-            },
-        );
-    };
-
     const handleVoid = (): void => {
         setProcessing(true);
 
@@ -209,7 +183,7 @@ export default function InvoiceShow({ invoice }: Props) {
         <>
             <Head title={heading} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={heading}
@@ -231,6 +205,23 @@ export default function InvoiceShow({ invoice }: Props) {
                                     Back
                                 </Link>
                             </Button>
+
+                            {isSales && invoice.can.create_credit_note && (
+                                <Button asChild variant="outline">
+                                    <Link
+                                        href={
+                                            creditNoteCreate({
+                                                query: {
+                                                    source_invoice_id:
+                                                        invoice.id,
+                                                },
+                                            }).url
+                                        }
+                                    >
+                                        Add Credit Note
+                                    </Link>
+                                </Button>
+                            )}
 
                             {invoice.can.print ? (
                                 <Button asChild variant="outline">
@@ -270,7 +261,9 @@ export default function InvoiceShow({ invoice }: Props) {
                               — there is nobody to send a bill's link to, and
                               a draft has nothing to collect.
                             */}
-                            {isSales && !invoice.can.approve ? (
+                            {isSales &&
+                            invoice.status !== 'draft' &&
+                            invoice.status !== 'voided' ? (
                                 <Button
                                     variant="outline"
                                     onClick={copyPayLink}
@@ -293,17 +286,18 @@ export default function InvoiceShow({ invoice }: Props) {
                               clipboard. Sales only and issued only — the
                               policy decides, this just reads its answer.
                             */}
-                            {invoice.can.send ? (
+                            {invoice.can.send &&
+                            invoice.status !== 'draft' &&
+                            invoice.status !== 'voided' ? (
                                 <Button
                                     variant="outline"
                                     onClick={() => {
-                                        setSendError(null);
                                         setSending(true);
                                     }}
                                 >
                                     <Mail className="mr-1 h-4 w-4" />
                                     {invoice.sent_at
-                                        ? 'Send again'
+                                        ? 'Resend invoice'
                                         : 'Send by email'}
                                 </Button>
                             ) : null}
@@ -318,6 +312,21 @@ export default function InvoiceShow({ invoice }: Props) {
                                 </Button>
                             ) : null}
 
+                            {isSales && invoice.can.reissue && (
+                                <Button asChild variant="outline">
+                                    <Link
+                                        href={
+                                            invoiceReissue({
+                                                invoice: invoice.id,
+                                            }).url
+                                        }
+                                    >
+                                        <Files className="mr-1 h-4 w-4" />
+                                        Void & Reissue
+                                    </Link>
+                                </Button>
+                            )}
+
                             {invoice.can.approve ? (
                                 <Button
                                     onClick={() => setConfirmingApprove(true)}
@@ -330,8 +339,70 @@ export default function InvoiceShow({ invoice }: Props) {
                     }
                 />
 
-                <div className="grid gap-6 lg:grid-cols-3">
-                    <Card className="lg:col-span-2">
+                {invoice.reissue_source && (
+                    <Alert>
+                        <Files aria-hidden="true" />
+                        <AlertTitle>Replacement invoice</AlertTitle>
+                        <AlertDescription>
+                            <p>
+                                Replaces{' '}
+                                <Link
+                                    href={
+                                        invoiceShow({
+                                            invoice: invoice.reissue_source.id,
+                                        }).url
+                                    }
+                                    className="underline underline-offset-4"
+                                >
+                                    {invoice.reissue_source.number ??
+                                        `Invoice #${invoice.reissue_source.id}`}
+                                </Link>
+                                . The original invoice remains on record as
+                                voided.
+                            </p>
+                            {invoice.reissue_reason && (
+                                <p>Reason: {invoice.reissue_reason}</p>
+                            )}
+                            {invoice.status === 'draft' && (
+                                <p>
+                                    Review this draft and approve it before
+                                    sending it to the customer.
+                                </p>
+                            )}
+                        </AlertDescription>
+                    </Alert>
+                )}
+
+                {invoice.reissue_replacement && (
+                    <Alert>
+                        <Files aria-hidden="true" />
+                        <AlertTitle>This invoice has been replaced</AlertTitle>
+                        <AlertDescription>
+                            <p>
+                                Replacement:{' '}
+                                <Link
+                                    href={
+                                        invoiceShow({
+                                            invoice:
+                                                invoice.reissue_replacement.id,
+                                        }).url
+                                    }
+                                    className="underline underline-offset-4"
+                                >
+                                    {invoice.reissue_replacement.number ??
+                                        `Invoice #${invoice.reissue_replacement.id}`}
+                                </Link>
+                                .
+                            </p>
+                            {invoice.void_reason && (
+                                <p>Reason: {invoice.void_reason}</p>
+                            )}
+                        </AlertDescription>
+                    </Alert>
+                )}
+
+                <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
+                    <Card className="min-w-0 lg:col-span-2">
                         <CardHeader>
                             <CardTitle>Lines</CardTitle>
                             <CardDescription>
@@ -405,13 +476,13 @@ export default function InvoiceShow({ invoice }: Props) {
                         </CardContent>
                     </Card>
 
-                    <div className="space-y-6">
+                    <div className="min-w-0 space-y-6">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Totals</CardTitle>
                                 <CardDescription>
-                                    Reported separately because the BIR return
-                                    reads them separately.
+                                    Sales and tax amounts are shown separately
+                                    for reporting.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>
@@ -448,22 +519,34 @@ export default function InvoiceShow({ invoice }: Props) {
                                             />
                                         </dd>
                                     </div>
-                                    {invoice.amount_paid_centavos !== 0 ? (
-                                        <>
+                                    <TotalRow
+                                        label="Cash paid"
+                                        centavos={invoice.amount_paid_centavos}
+                                    />
+                                    {isSales && (
+                                        <TotalRow
+                                            label="Credit applied"
+                                            centavos={
+                                                invoice.amount_credited_centavos ??
+                                                0
+                                            }
+                                        />
+                                    )}
+                                    <TotalRow
+                                        label="Balance due"
+                                        centavos={invoice.balance_due_centavos}
+                                    />
+                                    {isSales &&
+                                        (invoice.available_customer_credit_centavos ??
+                                            0) > 0 && (
                                             <TotalRow
-                                                label="Paid"
+                                                label="Available customer credit"
                                                 centavos={
-                                                    invoice.amount_paid_centavos
+                                                    invoice.available_customer_credit_centavos ??
+                                                    0
                                                 }
                                             />
-                                            <TotalRow
-                                                label="Balance due"
-                                                centavos={
-                                                    invoice.balance_due_centavos
-                                                }
-                                            />
-                                        </>
-                                    ) : null}
+                                        )}
                                 </dl>
                             </CardContent>
                         </Card>
@@ -521,17 +604,11 @@ export default function InvoiceShow({ invoice }: Props) {
                                     </DetailRow>
                                 </dl>
 
-                                {/*
-                                  The send record, in the place a delivery
-                                  dispute gets settled: a parent saying the
-                                  invoice never arrived is answered by the
-                                  address it went to, not by the timestamp.
-                                */}
                                 {invoice.sent_at ? (
                                     <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
-                                        Emailed to{' '}
-                                        {invoice.sent_to ?? 'the payer'} on{' '}
-                                        {formatSentAt(invoice.sent_at)}.
+                                        {invoice.sent_to
+                                            ? `Send requested to ${invoice.sent_to} on ${formatSentAt(invoice.sent_at)}. Delivery is not yet confirmed.`
+                                            : `Historical send record: ${formatSentAt(invoice.sent_at)}. No recipient was recorded.`}
                                     </p>
                                 ) : null}
 
@@ -566,6 +643,55 @@ export default function InvoiceShow({ invoice }: Props) {
                                 ) : null}
                             </CardContent>
                         </Card>
+
+                        {!!invoice.credit_notes?.length && (
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle>Credit notes</CardTitle>
+                                    <CardDescription>
+                                        Original documents and cash payments
+                                        stay unchanged.
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent className="flex flex-col gap-3">
+                                    {invoice.credit_notes.map((credit) => (
+                                        <div
+                                            key={credit.id}
+                                            className="flex items-start justify-between gap-3 text-sm"
+                                        >
+                                            <div>
+                                                <Link
+                                                    href={
+                                                        creditNoteShow(
+                                                            credit.id,
+                                                        ).url
+                                                    }
+                                                    className="underline underline-offset-4"
+                                                >
+                                                    {credit.number ??
+                                                        `Draft #${credit.id}`}
+                                                </Link>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {credit.issue_date} ·{' '}
+                                                    {credit.status ===
+                                                    'approved'
+                                                        ? 'Issued'
+                                                        : credit.status ===
+                                                            'voided'
+                                                          ? 'Voided'
+                                                          : 'Draft'}
+                                                </p>
+                                            </div>
+                                            <Money
+                                                amount={
+                                                    credit.total_centavos / 100
+                                                }
+                                            />
+                                        </div>
+                                    ))}
+                                </CardContent>
+                            </Card>
+                        )}
 
                         {invoice.payments.length > 0 ? (
                             <Card>
@@ -629,7 +755,18 @@ export default function InvoiceShow({ invoice }: Props) {
                         ) : null}
                     </div>
                 </div>
-            </div>
+                {!isSales && (
+                    <BillAttachments
+                        invoiceId={invoice.id}
+                        attachments={invoice.attachments}
+                        limits={invoice.attachment_limits}
+                        canUpload={
+                            invoice.can.upload_attachments === true &&
+                            invoice.status !== 'voided'
+                        }
+                    />
+                )}
+            </PageContainer>
 
             <AlertDialog
                 open={confirmingApprove}
@@ -715,77 +852,13 @@ export default function InvoiceShow({ invoice }: Props) {
                 </AlertDialogContent>
             </AlertDialog>
 
-            <AlertDialog
-                open={sending}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setSending(false);
-                    }
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>
-                            Send {invoice.number ?? 'this invoice'} by email?
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            The payer gets the amount, the due date and a link
-                            that pays this invoice online. The link is theirs
-                            alone, so check the address before it goes.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <div className="space-y-2">
-                        <Label htmlFor="send_email">Send to</Label>
-                        <Input
-                            id="send_email"
-                            type="email"
-                            value={recipient}
-                            maxLength={160}
-                            placeholder="parent@example.com"
-                            aria-invalid={!!sendError}
-                            onChange={(e) => {
-                                setRecipient(e.target.value);
-                                // The complaint was about what was in the box;
-                                // it stops being true the moment that changes.
-                                setSendError(null);
-                            }}
-                        />
-                        <InputError message={sendError ?? undefined} />
-                        {/*
-                          Two states worth naming rather than leaving the
-                          operator to infer from an empty box: the payer has
-                          no address on file, or this is a second send and the
-                          box is showing where the first one went.
-                        */}
-                        {invoice.contact?.email ? null : (
-                            <p className="text-sm text-muted-foreground">
-                                {invoice.contact?.name ?? 'This customer'} has
-                                no email address on file. What you type here is
-                                used for this send only.
-                            </p>
-                        )}
-                        {invoice.sent_to ? (
-                            <p className="text-sm text-muted-foreground">
-                                Last sent to {invoice.sent_to}.
-                            </p>
-                        ) : null}
-                    </div>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={sendProcessing}>
-                            Cancel
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            disabled={sendProcessing || recipient.trim() === ''}
-                            onClick={(event) => {
-                                event.preventDefault();
-                                handleSend();
-                            }}
-                        >
-                            {sendProcessing ? 'Sending…' : 'Send invoice'}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
+            {sending && (
+                <InvoiceEmailDialog
+                    invoice={invoice}
+                    open={sending}
+                    onOpenChange={setSending}
+                />
+            )}
         </>
     );
 }
@@ -819,9 +892,9 @@ function trimQuantity(quantity: string): string {
 
 function TotalRow({ label, centavos }: { label: string; centavos: number }) {
     return (
-        <div className="flex items-center justify-between">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd>
+        <div className="flex items-start justify-between gap-3">
+            <dt className="min-w-0 text-muted-foreground">{label}</dt>
+            <dd className="shrink-0 text-right">
                 <Money amount={centavos / 100} />
             </dd>
         </div>
@@ -836,9 +909,9 @@ function DetailRow({
     children: React.ReactNode;
 }) {
     return (
-        <div className="flex items-center justify-between gap-4">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="text-right">{children}</dd>
+        <div className="flex min-w-0 items-start justify-between gap-4">
+            <dt className="shrink-0 text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 text-right break-words">{children}</dd>
         </div>
     );
 }

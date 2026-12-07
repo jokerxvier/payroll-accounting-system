@@ -6,6 +6,7 @@
 // `@inertiajs/core`'s own `InertiaConfig` docblock.
 import '@inertiajs/core';
 import type { Auth } from '@/types/auth';
+import type { CurrencyOption, CurrencySettings } from '@/types/currency';
 
 export interface CurrentTenant {
     id: number;
@@ -28,6 +29,8 @@ export interface AvailableTenant {
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
+            currency: CurrencySettings;
+            currencyOptions: CurrencyOption[];
             name: string;
             auth: Auth;
             currentTenant: CurrentTenant | null;
@@ -35,6 +38,7 @@ declare module '@inertiajs/core' {
             tenantOverrideActive: boolean;
             sidebarOpen: boolean;
             sidebarHiddenSections: string[];
+            workspacePermissions?: Record<string, boolean>;
             [key: string]: unknown;
         };
     }

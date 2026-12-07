@@ -2,9 +2,12 @@ import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, Ban, CheckCircle2, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { PaymentAcknowledgement } from '@/components/admin/payment-acknowledgement';
 import { PaymentStatusBadge } from '@/components/admin/payment-status-badge';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { RecordCurrency } from '@/components/record-currency';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -47,7 +50,18 @@ interface Props {
     payment: PaymentDetail;
 }
 
-export default function PaymentShow({ payment }: Props) {
+export default function PaymentShow(props: Props) {
+    return (
+        <RecordCurrency
+            currency={props.payment.currency}
+            display={props.payment.currency_display}
+        >
+            <PaymentShowContent {...props} />
+        </RecordCurrency>
+    );
+}
+
+function PaymentShowContent({ payment }: Props) {
     const [confirmingPost, setConfirmingPost] = useState(false);
     const [voiding, setVoiding] = useState(false);
     const [voidReason, setVoidReason] = useState('');
@@ -88,7 +102,7 @@ export default function PaymentShow({ payment }: Props) {
         <>
             <Head title={heading} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={heading}
@@ -146,8 +160,10 @@ export default function PaymentShow({ payment }: Props) {
                     }
                 />
 
-                <div className="grid gap-6 lg:grid-cols-3">
-                    <Card className="lg:col-span-2">
+                <PaymentAcknowledgement key={payment.id} payment={payment} />
+
+                <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
+                    <Card className="min-w-0 lg:col-span-2">
                         <CardHeader>
                             <CardTitle>Applied to</CardTitle>
                             <CardDescription>
@@ -156,14 +172,14 @@ export default function PaymentShow({ payment }: Props) {
                                     : 'The documents this payment settles.'}
                             </CardDescription>
                         </CardHeader>
-                        <CardContent className="p-0">
+                        <CardContent className="min-w-0 p-0">
                             {payment.allocations.length === 0 ? (
                                 <p className="px-6 pb-6 text-sm text-muted-foreground">
                                     Held against the counterparty&rsquo;s
                                     account until a document is raised.
                                 </p>
                             ) : (
-                                <div className="overflow-x-auto">
+                                <div className="max-w-full overflow-x-auto">
                                     <Table className="text-sm">
                                         <TableHeader>
                                             <TableRow className="bg-muted/40 hover:bg-muted/40">
@@ -233,7 +249,7 @@ export default function PaymentShow({ payment }: Props) {
                         </CardContent>
                     </Card>
 
-                    <div className="space-y-6">
+                    <div className="min-w-0 space-y-6">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Amounts</CardTitle>
@@ -335,7 +351,7 @@ export default function PaymentShow({ payment }: Props) {
                         ) : null}
                     </div>
                 </div>
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={confirmingPost}

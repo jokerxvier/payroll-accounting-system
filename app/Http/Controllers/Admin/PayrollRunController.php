@@ -6,31 +6,41 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Payroll\ApprovePayrollRunAction;
 use App\Actions\Payroll\BuildBulkPayslipsZipAction;
+use App\Actions\Payroll\DeletePayrollRunAction;
 use App\Actions\Payroll\GeneratePayrollRunAction;
 use App\Actions\Payroll\PostPayrollRunAction;
+use App\Actions\Payroll\RetryPayrollRunAction;
 use App\Actions\Payroll\SubmitPayrollRunForApprovalAction;
 use App\Actions\Payroll\VoidPayrollRunAction;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\PayrollRunRevisionRequest;
+use App\Http\Requests\Admin\RetryPayrollRunRequest;
 use App\Models\Lms\Staff;
 use App\Models\Pas\EmployeeProfile;
 use App\Models\Pas\PayPeriod;
 use App\Models\Pas\PayrollRun;
 use App\Models\Pas\Payslip;
 use App\Models\Pas\School;
-use App\Services\SchoolLogo;
+use App\Models\User;
+use App\Policies\Pas\PayrollRunPolicy;
+use App\Services\Documents\PayslipDocument;
+use App\Services\OrganisationCurrency;
 use App\Support\ContributionLedger;
+use App\Support\CurrencyFormatter;
 use App\Support\PayslipLabel;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
-use Spatie\Multitenancy\Models\Tenant;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
@@ -79,12 +89,8 @@ final class PayrollRunController extends Controller
 
         $periods = PayPeriod::query()
             ->where('status', PayPeriod::STATUS_OPEN)
-            // Hide "finished" periods entirely — a period whose payroll has been
-            // approved or posted is done and must not be re-generated. Mirrors
-            // the guard in GeneratePayrollRunAction; runs are tenant-scoped via
-            // the model.
             ->whereDoesntHave('payrollRuns', fn ($q) => $q
-                ->whereIn('status', [PayrollRun::STATUS_APPROVED, PayrollRun::STATUS_POSTED]))
+                ->whereIn('status', [PayrollRun::STATUS_COMPUTING, PayrollRun::STATUS_PENDING_APPROVAL, PayrollRun::STATUS_APPROVED, PayrollRun::STATUS_POSTED]))
             ->orderBy('start_date', 'desc')
             ->limit(50)
             ->get()
@@ -94,8 +100,7 @@ final class PayrollRunController extends Controller
                 'frequency' => $p->frequency,
                 'start_date' => $p->start_date->toDateString(),
                 'end_date' => $p->end_date->toDateString(),
-                // Finished (approved/posted) periods are excluded above, so a
-                // returned period is always selectable.
+                'revision' => $p->revision,
                 'locked_by_run' => null,
             ]);
 
@@ -114,14 +119,18 @@ final class PayrollRunController extends Controller
         Gate::authorize('create', PayrollRun::class);
 
         $data = $request->validate([
+            'period_revision' => ['required', 'integer', 'min:1'],
             'pay_period_id' => [
                 'required',
                 'integer',
-                Rule::exists('pas_pay_periods', 'id')->where('status', PayPeriod::STATUS_OPEN),
+                Rule::exists('pas_pay_periods', 'id')->where('status', PayPeriod::STATUS_OPEN)->where('school_id', School::current()?->id),
             ],
         ]);
 
-        $period = PayPeriod::query()->findOrFail($data['pay_period_id']);
+        $period = PayPeriod::query()->findOrFail((int) $data['pay_period_id']);
+        if ($period->revision !== (int) $data['period_revision']) {
+            return back()->withErrors(['pay_period_id' => 'The earning dates changed. Refresh and review the pay period before generating payroll.']);
+        }
 
         try {
             $run = $action->execute($period);
@@ -174,8 +183,16 @@ final class PayrollRunController extends Controller
             'audit_lines' => $p->audit_lines ?? [],
         ]);
 
+        $viewer = auth()->user();
+        $approvalBlocked = $viewer instanceof User
+            && $payrollRun->status === PayrollRun::STATUS_PENDING_APPROVAL
+            && app(PayrollRunPolicy::class)->isPreparer($viewer, $payrollRun);
+
         return Inertia::render('admin/payroll-runs/show', [
             'run' => self::serialiseRun($payrollRun),
+            'approval_blocked_reason' => $approvalBlocked
+                ? 'You prepared or submitted this payroll. Another authorised approver must approve it.'
+                : null,
             'payslips' => $payslips,
             'progress' => [
                 // total() spans every page, so the computing progress bar
@@ -191,18 +208,23 @@ final class PayrollRunController extends Controller
             // which transition is legal at the current status.
             'can' => [
                 'submit' => Gate::allows('submit', $payrollRun) && $payrollRun->isSubmittable(),
-                'approve' => Gate::allows('approve', $payrollRun) && $payrollRun->isApprovable(),
+                'approve' => Gate::allows('approve', $payrollRun) && $payrollRun->isApprovable() && ! $approvalBlocked,
                 'post' => Gate::allows('post', $payrollRun) && $payrollRun->isPostable(),
                 'void' => Gate::allows('void', $payrollRun) && $payrollRun->isVoidable(),
-                // DEMO: hard-delete is allowed regardless of status.
-                'delete' => Gate::allows('delete', $payrollRun),
+                'delete' => Gate::allows('delete', $payrollRun) && $payrollRun->isDeletable(),
+                'recalculate' => Gate::allows('recalculate', $payrollRun) && $payrollRun->isMutable()
+                    && ! $payrollRun->payPeriod?->payrollRuns()->whereNotIn('status', [PayrollRun::STATUS_DRAFT, PayrollRun::STATUS_COMPUTED])->exists(),
+                'manage_period_dates' => $payrollRun->payPeriod !== null && Gate::allows('editDates', $payrollRun->payPeriod),
+                'download_payslips' => app(PayslipDocument::class)->canRender($payrollRun),
+                'build_bulk_pdfs' => app(PayslipDocument::class)->canRender($payrollRun),
             ],
         ]);
     }
 
-    public function submit(PayrollRun $payrollRun, SubmitPayrollRunForApprovalAction $action): RedirectResponse
+    public function submit(PayrollRunRevisionRequest $request, PayrollRun $payrollRun, SubmitPayrollRunForApprovalAction $action): RedirectResponse
     {
         Gate::authorize('submit', $payrollRun);
+        $this->assertReviewedRevision($request, $payrollRun);
 
         try {
             $action->execute($payrollRun, (int) auth()->id());
@@ -215,9 +237,10 @@ final class PayrollRunController extends Controller
             ->with('success', 'Payroll run submitted for approval.');
     }
 
-    public function approve(PayrollRun $payrollRun, ApprovePayrollRunAction $action): RedirectResponse
+    public function approve(PayrollRunRevisionRequest $request, PayrollRun $payrollRun, ApprovePayrollRunAction $action): RedirectResponse
     {
         Gate::authorize('approve', $payrollRun);
+        $this->assertReviewedRevision($request, $payrollRun);
 
         try {
             $action->execute($payrollRun, (int) auth()->id());
@@ -230,9 +253,10 @@ final class PayrollRunController extends Controller
             ->with('success', 'Payroll run approved.');
     }
 
-    public function post(PayrollRun $payrollRun, PostPayrollRunAction $action): RedirectResponse
+    public function post(PayrollRunRevisionRequest $request, PayrollRun $payrollRun, PostPayrollRunAction $action): RedirectResponse
     {
         Gate::authorize('post', $payrollRun);
+        $this->assertReviewedRevision($request, $payrollRun);
 
         try {
             $action->execute($payrollRun, (int) auth()->id());
@@ -245,9 +269,10 @@ final class PayrollRunController extends Controller
             ->with('success', 'Payroll run posted. Final state.');
     }
 
-    public function void(PayrollRun $payrollRun, VoidPayrollRunAction $action): RedirectResponse
+    public function void(PayrollRunRevisionRequest $request, PayrollRun $payrollRun, VoidPayrollRunAction $action): RedirectResponse
     {
         Gate::authorize('void', $payrollRun);
+        $this->assertReviewedRevision($request, $payrollRun);
 
         try {
             $action->execute($payrollRun, (int) auth()->id());
@@ -260,30 +285,41 @@ final class PayrollRunController extends Controller
             ->with('success', 'Payroll run voided. Payslips remain visible for audit.');
     }
 
-    /**
-     * Hard-delete a payroll run. The client requires the operator to type
-     * "delete" to confirm. Payslip rows are removed by the DB cascade on
-     * `pas_payslips.payroll_run_id`; the only extra cleanup is the on-disk
-     * bulk-PDF ZIP artefact plus its temp scratch directory.
-     *
-     * Note: this deliberately breaks the project's "void, don't delete"
-     * convention — it exists for the demo. Voiding remains the audit-safe
-     * path for real use.
-     */
-    public function destroy(PayrollRun $payrollRun): RedirectResponse
+    public function destroy(PayrollRunRevisionRequest $request, PayrollRun $payrollRun, DeletePayrollRunAction $action): RedirectResponse
     {
         Gate::authorize('delete', $payrollRun);
+        $this->assertReviewedRevision($request, $payrollRun);
 
-        if ($payrollRun->bulk_pdf_zip_path !== null) {
-            Storage::delete($payrollRun->bulk_pdf_zip_path);
+        try {
+            $action->execute($payrollRun, (int) $request->user()?->id);
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
         }
-        Storage::deleteDirectory(BuildBulkPayslipsZipAction::tempDir($payrollRun));
-
-        $payrollRun->delete();
 
         return redirect()
             ->route('admin.payroll-runs.index')
             ->with('success', 'Payroll run deleted.');
+    }
+
+    public function recalculate(RetryPayrollRunRequest $request, PayrollRun $payrollRun, RetryPayrollRunAction $action): RedirectResponse
+    {
+        Gate::authorize('recalculate', $payrollRun);
+
+        try {
+            $action->execute($payrollRun, (int) $request->user()?->id, $request->validated('calculation_revision'));
+        } catch (DomainException|InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('admin.payroll-runs.show', $payrollRun->id)
+            ->with('success', 'Payroll recalculation started. Review the new results before submitting for approval.');
+    }
+
+    private function assertReviewedRevision(Request $request, PayrollRun $run): void
+    {
+        if ($request->input('calculation_revision') !== $run->calculation_revision) {
+            throw ValidationException::withMessages(['calculation_revision' => 'Payroll has changed. Refresh and review the latest results before continuing.']);
+        }
     }
 
     /**
@@ -295,91 +331,21 @@ final class PayrollRunController extends Controller
      * and split `audit_lines` itself. Both surfaces now render from the same
      * `earnings` / `deductions` / `employer_lines` this returns.
      *
-     * @return array{
-     *     run: array<string,mixed>,
-     *     payslip: array<string,mixed>,
-     *     employee: array<string,mixed>,
-     *     earnings: list<array<string,mixed>>,
-     *     deductions: list<array<string,mixed>>,
-     *     employer_lines: list<array<string,mixed>>,
-     *     school: array{name: string|null, tin: string|null, address: string|null, logo: string|null}
-     * }
+     * @return array<string, mixed>
      */
     private function payslipViewModel(PayrollRun $run, Payslip $payslip): array
     {
-        $run->load(['payPeriod']);
+        try {
+            $vm = app(PayslipDocument::class)->viewModel($run, $payslip);
+        } catch (DomainException) {
+            abort(409, 'Payslips changed during this request. Refresh after payroll has finished recalculating.');
+        }
+        // Lifecycle status remains live; the employee, amounts and branding are archived.
+        $summary = self::serialiseRun($run);
+        $summary['pay_period'] = array_replace($summary['pay_period'] ?? [], $vm['run']['pay_period'] ?? []);
+        $vm['run'] = $summary;
 
-        $staff = Staff::query()
-            ->where('id', $payslip->lms_staff_id)
-            ->first(['id', 'full_name', 'staff_no', 'email', 'designation_id', 'department_id']);
-
-        $profile = EmployeeProfile::query()
-            ->where('lms_staff_id', $payslip->lms_staff_id)
-            ->first();
-
-        $auditLines = $payslip->audit_lines ?? [];
-        $earnings = array_values(array_filter(
-            $auditLines,
-            fn (array $l): bool => ($l['bucket'] ?? null) === 'earning',
-        ));
-        $deductions = array_values(array_filter(
-            $auditLines,
-            fn (array $l): bool => ($l['bucket'] ?? null) === 'employee_deduction',
-        ));
-        $employerLines = array_values(array_filter(
-            $auditLines,
-            fn (array $l): bool => ($l['bucket'] ?? null) === 'employer_contribution',
-        ));
-
-        return [
-            'run' => self::serialiseRun($run),
-            'payslip' => [
-                'id' => $payslip->id,
-                'lms_staff_id' => $payslip->lms_staff_id,
-                'gross_pay_centavos' => $payslip->gross_pay_centavos,
-                'total_employee_deductions_centavos' => $payslip->total_employee_deductions_centavos,
-                'total_employer_contributions_centavos' => $payslip->total_employer_contributions_centavos,
-                'net_pay_centavos' => $payslip->net_pay_centavos,
-                'taxable_income_centavos' => $payslip->taxable_income_centavos,
-                'audit_lines' => $auditLines,
-                'applied_exemptions' => $payslip->applied_exemptions ?? [],
-                'computed_at' => $payslip->computed_at?->toIso8601String(),
-                'computed_at_formatted' => $payslip->computed_at?->format('F j, Y'),
-            ],
-            'employee' => [
-                'lms_staff_id' => $payslip->lms_staff_id,
-                'staff_no' => $staff?->staff_no,
-                'full_name' => $staff?->full_name,
-                'email' => $staff?->email,
-                'tin' => $profile?->tin,
-                'sss_number' => $profile?->sss_number,
-                'philhealth_number' => $profile?->philhealth_number,
-                'pagibig_number' => $profile?->pagibig_number,
-            ],
-            'earnings' => $earnings,
-            'deductions' => $deductions,
-            // The employer, which this document did not name at all before.
-            // Resolved in BOTH view models on purpose — they are deliberately
-            // duplicated, and a field the template reads that appears in only
-            // one of them throws an undefined variable on the other path.
-            'school' => (function (): array {
-                $tenant = Tenant::current();
-                $school = $tenant instanceof School ? $tenant : null;
-
-                return [
-                    'name' => $school === null
-                        ? null
-                        : ($school->registered_name ?? $school->name),
-                    // A payslip is routinely handed to a bank or a landlord as
-                    // proof of employment, so the employer has to be
-                    // identifiable on it and not merely named.
-                    'tin' => $school?->tin,
-                    'address' => $school?->business_address,
-                    'logo' => app(SchoolLogo::class)->dataUri($school),
-                ];
-            })(),
-            'employer_lines' => $employerLines,
-        ];
+        return $vm;
     }
 
     /**
@@ -389,6 +355,7 @@ final class PayrollRunController extends Controller
     public function showPayslip(PayrollRun $payrollRun, Payslip $payslip): Response
     {
         Gate::authorize('view', $payrollRun);
+        abort_unless(app(PayslipDocument::class)->canRender($payrollRun), 409, 'Payslips are unavailable until payroll has finished recalculating.');
 
         // Defensive: the URL pattern lets {payslip} be any id; ensure it
         // belongs to the {run} the user is viewing. Prevents leaking one
@@ -407,6 +374,7 @@ final class PayrollRunController extends Controller
             'run' => $vm['run'],
             'payslip' => $vm['payslip'],
             'employee' => $vm['employee'],
+            'documentNotice' => $vm['documentNotice'],
             // The VM's logo is a base64 data URI, which dompdf needs and a
             // browser does not: sending it here would put ~300 KB of image
             // into the page payload on every visit instead of letting the
@@ -415,9 +383,7 @@ final class PayrollRunController extends Controller
                 'name' => $vm['school']['name'],
                 'tin' => $vm['school']['tin'],
                 'address' => $vm['school']['address'],
-                'logo_url' => app(SchoolLogo::class)->url(
-                    Tenant::current() instanceof School ? Tenant::current() : null,
-                ),
+                'logo_url' => $vm['school']['logo_url'],
             ],
             'earnings' => PayslipLabel::humaniseLines($vm['earnings']),
             'deductions' => PayslipLabel::humaniseLines($vm['deductions']),
@@ -437,6 +403,7 @@ final class PayrollRunController extends Controller
     public function downloadPayslipPdf(PayrollRun $payrollRun, Payslip $payslip): HttpResponse
     {
         Gate::authorize('view', $payrollRun);
+        abort_unless(app(PayslipDocument::class)->canRender($payrollRun), 409, 'Payslips are unavailable until payroll has finished recalculating.');
 
         if ($payslip->payroll_run_id !== $payrollRun->id) {
             abort(404);
@@ -450,9 +417,16 @@ final class PayrollRunController extends Controller
             $vm['payslip']['lms_staff_id'],
         );
 
-        return Pdf::loadView('payslips.pdf', $vm)
-            ->setPaper('a4')
-            ->download($filename);
+        try {
+            $bytes = app(PayslipDocument::class)->bytes($payrollRun, $payslip);
+        } catch (DomainException) {
+            abort(409, 'Payslips changed during this request. Refresh after payroll has finished recalculating.');
+        }
+
+        return response($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
     }
 
     /**
@@ -465,7 +439,11 @@ final class PayrollRunController extends Controller
     {
         Gate::authorize('view', $payrollRun);
 
-        $action->execute($payrollRun);
+        try {
+            $action->execute($payrollRun);
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return redirect()
             ->route('admin.payroll-runs.show', $payrollRun->id)
@@ -480,23 +458,17 @@ final class PayrollRunController extends Controller
     {
         Gate::authorize('view', $payrollRun);
 
-        if ($payrollRun->bulk_pdf_zip_path === null) {
-            abort(404, 'Bulk payslips ZIP has not been built yet.');
-        }
+        return DB::transaction(function () use ($payrollRun): BinaryFileResponse {
+            $school = School::current();
+            abort_unless($school !== null && (int) $payrollRun->school_id === $school->id, 404);
+            app(OrganisationCurrency::class)->lock($school->id);
+            $current = PayrollRun::query()->where('school_id', $school->id)->lockForUpdate()->findOrFail($payrollRun->id);
+            abort_unless(app(BuildBulkPayslipsZipAction::class)->hasDownloadableZip($current), 404, 'A current bulk payslips ZIP is not available.');
 
-        if (! Storage::exists($payrollRun->bulk_pdf_zip_path)) {
-            abort(404, 'Bulk payslips ZIP is missing from storage.');
-        }
+            $filename = sprintf('payslips-%s.zip', $current->policy_snapshot['period']['code'] ?? $current->payPeriod?->code ?? ('run'.$current->id));
 
-        $filename = sprintf(
-            'payslips-%s.zip',
-            $payrollRun->payPeriod?->code ?? ('run'.$payrollRun->id),
-        );
-
-        return response()->download(
-            (string) Storage::path($payrollRun->bulk_pdf_zip_path),
-            $filename,
-        );
+            return response()->download((string) Storage::path((string) $current->bulk_pdf_zip_path), $filename);
+        });
     }
 
     /**
@@ -504,10 +476,18 @@ final class PayrollRunController extends Controller
      */
     private static function serialiseRun(PayrollRun $run): array
     {
+        $period = $run->payPeriod;
+        $snapshot = $run->policy_snapshot['period'] ?? [];
+
         return [
             'id' => $run->id,
+            'currency' => $run->currency,
+            'currency_display' => $run->policy_snapshot['currency_display'] ?? CurrencyFormatter::display(),
             'status' => $run->status,
             'is_locked' => $run->isLocked(),
+            'is_current' => $run->isCurrentCalculation(),
+            'calculation_revision' => $run->calculation_revision,
+            'calculation_error' => $run->calculation_error,
             'total_employees' => $run->total_employees,
             'total_employee_deductions_centavos' => $run->total_employee_deductions_centavos,
             'total_employer_contributions_centavos' => $run->total_employer_contributions_centavos,
@@ -520,7 +500,7 @@ final class PayrollRunController extends Controller
             'voided_at' => $run->voided_at?->toIso8601String(),
             'created_at' => $run->created_at?->toIso8601String(),
             'bulk_pdf_built_at' => $run->bulk_pdf_built_at?->toIso8601String(),
-            'has_bulk_pdf' => $run->bulk_pdf_zip_path !== null,
+            'has_bulk_pdf' => $run->bulk_pdf_zip_path !== null && app(BuildBulkPayslipsZipAction::class)->hasDownloadableZip($run),
             // Phase 5 Slice 3 — whether the run reached the general ledger.
             // A posted run WITHOUT an entry is a real state, not an error:
             // the ledger posting is refused when the accounting period is
@@ -531,12 +511,14 @@ final class PayrollRunController extends Controller
                 'id' => $run->journalEntry->id,
                 'entry_number' => $run->journalEntry->entry_number,
             ] : null,
-            'pay_period' => $run->payPeriod ? [
-                'id' => $run->payPeriod->id,
-                'code' => $run->payPeriod->code,
-                'frequency' => $run->payPeriod->frequency,
-                'start_date' => $run->payPeriod->start_date->toDateString(),
-                'end_date' => $run->payPeriod->end_date->toDateString(),
+            'pay_period' => $period ? [
+                'id' => $period->id,
+                'code' => $snapshot['code'] ?? $period->code,
+                'frequency' => $snapshot['frequency'] ?? $period->frequency,
+                'start_date' => isset($snapshot['start_date']) ? CarbonImmutable::parse($snapshot['start_date'])->toDateString() : $period->start_date->toDateString(),
+                'end_date' => isset($snapshot['end_date']) ? CarbonImmutable::parse($snapshot['end_date'])->toDateString() : $period->end_date->toDateString(),
+                'cutoff_date' => array_key_exists('cutoff_date', $snapshot) ? ($snapshot['cutoff_date'] === null ? null : CarbonImmutable::parse($snapshot['cutoff_date'])->toDateString()) : $period->cutoff_date?->toDateString(),
+                'revision' => $run->pay_period_revision,
             ] : null,
             // Phase A.2: User relation now points at pas_users (column `name`).
             'submitted_by' => $run->submittedBy ? [

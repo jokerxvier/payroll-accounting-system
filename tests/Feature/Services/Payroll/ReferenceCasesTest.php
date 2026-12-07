@@ -36,8 +36,8 @@ use Database\Seeders\StatutoryContributionSeeder;
  *   - 2 × |remainder| < |divisor|  → round toward zero (truncation wins).
  *   - 2 × |remainder| > |divisor|  → round away from zero.
  *   - 2 × |remainder| = |divisor|  → round to even.
- * The seeded SSS shares use PHP's `round()` (half-away-from-zero) at seed
- * time per the official table; live computations through the engine use
+ * SSS shares use exact integer arithmetic at the published MSC increments;
+ * employer shares are 10% and employee shares 5%. Live computations use
  * banker's rounding via Money::dividedBy() for tax math.
  *
  * RefreshDatabase is inherited from tests/Pest.php for everything under
@@ -60,7 +60,7 @@ beforeEach(function (): void {
  *
  *   SSS  (band MSC ₱13,000; lower=12_975_00, upper=13_025_00):
  *     employee_share = round(1_300_000 × 500 / 10_000) =  65_000 (₱650.00)
- *     employer_share = round(1_300_000 × 900 / 10_000) = 117_000 (₱1,170.00)
+ *     employer_share = round(1_300_000 × 1000 / 10_000) = 130_000 (₱1,300.00)
  *     employer EC    = 1_000 (MSC ≤ ₱14,500 → ₱10.00)
  *     contribution_base = 1_300_000 (MSC = ₱13,000.00)
  *
@@ -81,7 +81,7 @@ beforeEach(function (): void {
  *
  *   Totals:
  *     total_employee_deductions     =  65_000 +  32_500 + 20_000 +    0 =   117_500 (₱1,175.00)
- *     total_employer_contributions  = 117_000 +   1_000 + 32_500 + 20_000 =   170_500 (₱1,705.00)
+ *     total_employer_contributions  = 130_000 +   1_000 + 32_500 + 20_000 =   183_500 (₱1,835.00)
  *     net_pay                       = 1_300_000 − 117_500 = 1_182_500 (₱11,825.00)
  */
 it('case 1: minimum wage monthly (below BIR threshold)', function () {
@@ -99,7 +99,7 @@ it('case 1: minimum wage monthly (below BIR threshold)', function () {
     expect($result->basicPay->centavos())->toBe(1_300_000)
         ->and($result->grossPay->centavos())->toBe(1_300_000)
         ->and($result->sssEmployee->centavos())->toBe(65_000)
-        ->and($result->sssEmployer->centavos())->toBe(117_000)
+        ->and($result->sssEmployer->centavos())->toBe(130_000)
         ->and($result->sssEmployerEc->centavos())->toBe(1_000)
         ->and($result->philhealthEmployee->centavos())->toBe(32_500)
         ->and($result->philhealthEmployer->centavos())->toBe(32_500)
@@ -108,7 +108,7 @@ it('case 1: minimum wage monthly (below BIR threshold)', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(0)
         ->and($result->taxableIncome->centavos())->toBe(1_182_500)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(117_500)
-        ->and($result->totalEmployerContributions->centavos())->toBe(170_500)
+        ->and($result->totalEmployerContributions->centavos())->toBe(183_500)
         ->and($result->netPay->centavos())->toBe(1_182_500);
 });
 
@@ -124,7 +124,7 @@ it('case 1: minimum wage monthly (below BIR threshold)', function () {
  *
  *   SSS (₱45,000 ≥ top-band lower 34_750_00 → MSC ₱35,000):
  *     employee_share = round(3_500_000 × 500 / 10_000) = 175_000 (₱1,750.00)
- *     employer_share = round(3_500_000 × 900 / 10_000) = 315_000 (₱3,150.00)
+ *     employer_share = round(3_500_000 × 1000 / 10_000) = 350_000 (₱3,500.00)
  *     employer EC    = 3_000 (MSC > ₱14,500 → ₱30.00)
  *
  *   PhilHealth: total = 4_500_000 × 500 / 10_000 = 225_000
@@ -142,7 +142,7 @@ it('case 1: minimum wage monthly (below BIR threshold)', function () {
  *
  *   Totals:
  *     total_employee_deductions    = 175_000 + 112_500 + 20_000 + 359_340 = 666_840 (₱6,668.40)
- *     total_employer_contributions = 315_000 +   3_000 + 112_500 + 20_000 = 450_500 (₱4,505.00)
+ *     total_employer_contributions = 350_000 +   3_000 + 112_500 + 20_000 = 485_500 (₱4,855.00)
  *     net_pay                      = 4_500_000 − 666_840                  = 3_833_160 (₱38,331.60)
  */
 it('case 2: mid-bracket monthly (₱45,000)', function () {
@@ -160,7 +160,7 @@ it('case 2: mid-bracket monthly (₱45,000)', function () {
     expect($result->basicPay->centavos())->toBe(4_500_000)
         ->and($result->grossPay->centavos())->toBe(4_500_000)
         ->and($result->sssEmployee->centavos())->toBe(175_000)
-        ->and($result->sssEmployer->centavos())->toBe(315_000)
+        ->and($result->sssEmployer->centavos())->toBe(350_000)
         ->and($result->sssEmployerEc->centavos())->toBe(3_000)
         ->and($result->philhealthEmployee->centavos())->toBe(112_500)
         ->and($result->philhealthEmployer->centavos())->toBe(112_500)
@@ -169,7 +169,7 @@ it('case 2: mid-bracket monthly (₱45,000)', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(359_340)
         ->and($result->taxableIncome->centavos())->toBe(4_192_500)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(666_840)
-        ->and($result->totalEmployerContributions->centavos())->toBe(450_500)
+        ->and($result->totalEmployerContributions->centavos())->toBe(485_500)
         ->and($result->netPay->centavos())->toBe(3_833_160);
 });
 
@@ -184,7 +184,7 @@ it('case 2: mid-bracket monthly (₱45,000)', function () {
  *   Basic / gross: ₱700,000.00 → 70_000_000.
  *
  *   SSS (above top MSC → MSC ₱35,000):
- *     employee_share = 175_000, employer_share = 315_000, employer EC = 3_000.
+ *     employee_share = 175_000, employer_share = 350_000, employer EC = 3_000.
  *
  *   PhilHealth (above ceiling → cap at 10_000_000):
  *     total = 10_000_000 × 500 / 10_000 = 500_000
@@ -202,7 +202,7 @@ it('case 2: mid-bracket monthly (₱45,000)', function () {
  *
  *   Totals:
  *     total_employee_deductions    = 175_000 + 250_000 + 20_000 + 19_365_085 = 19_810_085
- *     total_employer_contributions = 315_000 +   3_000 + 250_000 + 20_000    = 588_000 (₱5,880.00)
+ *     total_employer_contributions = 350_000 +   3_000 + 250_000 + 20_000    = 623_000 (₱6,230.00)
  *     net_pay                      = 70_000_000 − 19_810_085                 = 50_189_915 (₱501,899.15)
  */
 it('case 3: top-bracket monthly (₱700,000)', function () {
@@ -220,7 +220,7 @@ it('case 3: top-bracket monthly (₱700,000)', function () {
     expect($result->basicPay->centavos())->toBe(70_000_000)
         ->and($result->grossPay->centavos())->toBe(70_000_000)
         ->and($result->sssEmployee->centavos())->toBe(175_000)
-        ->and($result->sssEmployer->centavos())->toBe(315_000)
+        ->and($result->sssEmployer->centavos())->toBe(350_000)
         ->and($result->sssEmployerEc->centavos())->toBe(3_000)
         ->and($result->philhealthEmployee->centavos())->toBe(250_000)
         ->and($result->philhealthEmployer->centavos())->toBe(250_000)
@@ -229,7 +229,7 @@ it('case 3: top-bracket monthly (₱700,000)', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(19_365_085)
         ->and($result->taxableIncome->centavos())->toBe(69_555_000)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(19_810_085)
-        ->and($result->totalEmployerContributions->centavos())->toBe(588_000)
+        ->and($result->totalEmployerContributions->centavos())->toBe(623_000)
         ->and($result->netPay->centavos())->toBe(50_189_915);
 });
 
@@ -244,8 +244,8 @@ it('case 3: top-bracket monthly (₱700,000)', function () {
  *   Basic / gross: full-period basic = 4_500_000 / 2 = 2_250_000 (₱22,500.00).
  *
  *   SSS — full monthly basis ₱45,000 → top band, then halved:
- *     pre-half:  ee=175_000, er=315_000, ec=3_000
- *     halved:    ee= 87_500 (₱875.00), er=157_500 (₱1,575.00), ec=1_500 (₱15.00)
+ *     pre-half:  ee=175_000, er=350_000, ec=3_000
+ *     halved:    ee= 87_500 (₱875.00), er=175_000 (₱1,750.00), ec=1_500 (₱15.00)
  *
  *   PhilHealth — full monthly basis, then halved:
  *     pre-half:  ee=112_500, er=112_500
@@ -264,7 +264,7 @@ it('case 3: top-bracket monthly (₱700,000)', function () {
  *
  *   Totals:
  *     total_employee_deductions    =  87_500 +  56_250 + 10_000 + 179_660 = 333_410 (₱3,334.10)
- *     total_employer_contributions = 157_500 +   1_500 + 56_250 + 10_000  = 225_250 (₱2,252.50)
+ *     total_employer_contributions = 175_000 +   1_500 + 56_250 + 10_000  = 242_750 (₱2,427.50)
  *     net_pay                      = 2_250_000 − 333_410                   = 1_916_590 (₱19,165.90)
  */
 it('case 4: semi-monthly first half ₱45,000', function () {
@@ -282,7 +282,7 @@ it('case 4: semi-monthly first half ₱45,000', function () {
     expect($result->basicPay->centavos())->toBe(2_250_000)
         ->and($result->grossPay->centavos())->toBe(2_250_000)
         ->and($result->sssEmployee->centavos())->toBe(87_500)
-        ->and($result->sssEmployer->centavos())->toBe(157_500)
+        ->and($result->sssEmployer->centavos())->toBe(175_000)
         ->and($result->sssEmployerEc->centavos())->toBe(1_500)
         ->and($result->philhealthEmployee->centavos())->toBe(56_250)
         ->and($result->philhealthEmployer->centavos())->toBe(56_250)
@@ -291,7 +291,7 @@ it('case 4: semi-monthly first half ₱45,000', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(179_660)
         ->and($result->taxableIncome->centavos())->toBe(2_096_250)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(333_410)
-        ->and($result->totalEmployerContributions->centavos())->toBe(225_250)
+        ->and($result->totalEmployerContributions->centavos())->toBe(242_750)
         ->and($result->netPay->centavos())->toBe(1_916_590);
 });
 
@@ -324,7 +324,7 @@ it('case 5: semi-monthly second half (Feb leap year) ₱45,000', function () {
     expect($result->basicPay->centavos())->toBe(2_250_000)
         ->and($result->grossPay->centavos())->toBe(2_250_000)
         ->and($result->sssEmployee->centavos())->toBe(87_500)
-        ->and($result->sssEmployer->centavos())->toBe(157_500)
+        ->and($result->sssEmployer->centavos())->toBe(175_000)
         ->and($result->sssEmployerEc->centavos())->toBe(1_500)
         ->and($result->philhealthEmployee->centavos())->toBe(56_250)
         ->and($result->philhealthEmployer->centavos())->toBe(56_250)
@@ -333,7 +333,7 @@ it('case 5: semi-monthly second half (Feb leap year) ₱45,000', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(179_660)
         ->and($result->taxableIncome->centavos())->toBe(2_096_250)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(333_410)
-        ->and($result->totalEmployerContributions->centavos())->toBe(225_250)
+        ->and($result->totalEmployerContributions->centavos())->toBe(242_750)
         ->and($result->netPay->centavos())->toBe(1_916_590);
 });
 
@@ -356,7 +356,7 @@ it('case 5: semi-monthly second half (Feb leap year) ₱45,000', function () {
  *   (₱60,000), NOT the pro-rated basic — regulators do not pro-rate.
  *
  *   SSS (₱60,000 → top band MSC ₱35,000):
- *     ee=175_000, er=315_000, ec=3_000.
+ *     ee=175_000, er=350_000, ec=3_000.
  *
  *   PhilHealth: total = 6_000_000 × 500 / 10_000 = 300_000
  *     ee=150_000 (₱1,500), er=150_000.
@@ -374,7 +374,7 @@ it('case 5: semi-monthly second half (Feb leap year) ₱45,000', function () {
  *
  *   Totals:
  *     total_employee_deductions    = 175_000 + 150_000 + 20_000 + 129_303 = 474_303 (₱4,743.03)
- *     total_employer_contributions = 315_000 +   3_000 + 150_000 + 20_000 = 488_000 (₱4,880.00)
+ *     total_employer_contributions = 350_000 +   3_000 + 150_000 + 20_000 = 523_000 (₱5,230.00)
  *     net_pay                      = 3_290_323 − 474_303                  = 2_816_020 (₱28,160.20)
  */
 it('case 6: mid-month hire (May 15, ₱60,000)', function () {
@@ -392,7 +392,7 @@ it('case 6: mid-month hire (May 15, ₱60,000)', function () {
     expect($result->basicPay->centavos())->toBe(3_290_323)
         ->and($result->grossPay->centavos())->toBe(3_290_323)
         ->and($result->sssEmployee->centavos())->toBe(175_000)
-        ->and($result->sssEmployer->centavos())->toBe(315_000)
+        ->and($result->sssEmployer->centavos())->toBe(350_000)
         ->and($result->sssEmployerEc->centavos())->toBe(3_000)
         ->and($result->philhealthEmployee->centavos())->toBe(150_000)
         ->and($result->philhealthEmployer->centavos())->toBe(150_000)
@@ -401,7 +401,7 @@ it('case 6: mid-month hire (May 15, ₱60,000)', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(129_303)
         ->and($result->taxableIncome->centavos())->toBe(2_945_323)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(474_303)
-        ->and($result->totalEmployerContributions->centavos())->toBe(488_000)
+        ->and($result->totalEmployerContributions->centavos())->toBe(523_000)
         ->and($result->netPay->centavos())->toBe(2_816_020);
 });
 
@@ -421,7 +421,7 @@ it('case 6: mid-month hire (May 15, ₱60,000)', function () {
  *       → 3_870_968 (₱38,709.68).
  *
  *   Statutory contributions — full monthly basis (₱60,000): same as Case 6.
- *     SSS:        ee=175_000, er=315_000, ec=3_000.
+ *     SSS:        ee=175_000, er=350_000, ec=3_000.
  *     PhilHealth: ee=150_000, er=150_000.
  *     Pag-IBIG:   ee= 20_000, er= 20_000.
  *
@@ -436,7 +436,7 @@ it('case 6: mid-month hire (May 15, ₱60,000)', function () {
  *
  *   Totals:
  *     total_employee_deductions    = 175_000 + 150_000 + 20_000 + 226_034 = 571_034 (₱5,710.34)
- *     total_employer_contributions = 315_000 +   3_000 + 150_000 + 20_000 = 488_000 (₱4,880.00)
+ *     total_employer_contributions = 350_000 +   3_000 + 150_000 + 20_000 = 523_000 (₱5,230.00)
  *     net_pay                      = 3_870_968 − 571_034                  = 3_299_934 (₱32,999.34)
  */
 it('case 7: mid-month termination (May 20, ₱60,000)', function () {
@@ -454,7 +454,7 @@ it('case 7: mid-month termination (May 20, ₱60,000)', function () {
     expect($result->basicPay->centavos())->toBe(3_870_968)
         ->and($result->grossPay->centavos())->toBe(3_870_968)
         ->and($result->sssEmployee->centavos())->toBe(175_000)
-        ->and($result->sssEmployer->centavos())->toBe(315_000)
+        ->and($result->sssEmployer->centavos())->toBe(350_000)
         ->and($result->sssEmployerEc->centavos())->toBe(3_000)
         ->and($result->philhealthEmployee->centavos())->toBe(150_000)
         ->and($result->philhealthEmployer->centavos())->toBe(150_000)
@@ -463,7 +463,7 @@ it('case 7: mid-month termination (May 20, ₱60,000)', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(226_034)
         ->and($result->taxableIncome->centavos())->toBe(3_525_968)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(571_034)
-        ->and($result->totalEmployerContributions->centavos())->toBe(488_000)
+        ->and($result->totalEmployerContributions->centavos())->toBe(523_000)
         ->and($result->netPay->centavos())->toBe(3_299_934);
 });
 
@@ -522,7 +522,7 @@ it('case 8: inactive profile yields all zeros', function () {
  *
  *   SSS (band MSC ₱8,000; lower=775_000, upper=825_000):
  *     employee_share = round(800_000 × 500 / 10_000) = 40_000 (₱400.00)
- *     employer_share = round(800_000 × 900 / 10_000) = 72_000 (₱720.00)
+ *     employer_share = round(800_000 × 1000 / 10_000) = 80_000 (₱800.00)
  *     employer EC    = 1_000 (MSC ≤ ₱14,500 → ₱10.00)
  *
  *   PhilHealth (BELOW floor → cap UP to floor 1_000_000):
@@ -541,7 +541,7 @@ it('case 8: inactive profile yields all zeros', function () {
  *
  *   Totals:
  *     total_employee_deductions    = 40_000 + 25_000 + 16_000 +    0 =  81_000 (₱810.00)
- *     total_employer_contributions = 72_000 +  1_000 + 25_000 + 16_000 = 114_000 (₱1,140.00)
+ *     total_employer_contributions = 80_000 +  1_000 + 25_000 + 16_000 = 122_000 (₱1,220.00)
  *     net_pay                      = 800_000 − 81_000                  = 719_000 (₱7,190.00)
  */
 it('case 9: PhilHealth floor (₱8,000)', function () {
@@ -559,7 +559,7 @@ it('case 9: PhilHealth floor (₱8,000)', function () {
     expect($result->basicPay->centavos())->toBe(800_000)
         ->and($result->grossPay->centavos())->toBe(800_000)
         ->and($result->sssEmployee->centavos())->toBe(40_000)
-        ->and($result->sssEmployer->centavos())->toBe(72_000)
+        ->and($result->sssEmployer->centavos())->toBe(80_000)
         ->and($result->sssEmployerEc->centavos())->toBe(1_000)
         ->and($result->philhealthEmployee->centavos())->toBe(25_000)
         ->and($result->philhealthEmployer->centavos())->toBe(25_000)
@@ -568,7 +568,7 @@ it('case 9: PhilHealth floor (₱8,000)', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(0)
         ->and($result->taxableIncome->centavos())->toBe(719_000)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(81_000)
-        ->and($result->totalEmployerContributions->centavos())->toBe(114_000)
+        ->and($result->totalEmployerContributions->centavos())->toBe(122_000)
         ->and($result->netPay->centavos())->toBe(719_000);
 });
 
@@ -584,7 +584,7 @@ it('case 9: PhilHealth floor (₱8,000)', function () {
  *
  *   SSS (band MSC ₱20,000; lower=1_975_000, upper=2_025_000):
  *     employee_share = round(2_000_000 × 500 / 10_000) = 100_000 (₱1,000.00)
- *     employer_share = round(2_000_000 × 900 / 10_000) = 180_000 (₱1,800.00)
+ *     employer_share = round(2_000_000 × 1000 / 10_000) = 200_000 (₱2,000.00)
  *     employer EC    = 3_000 (MSC > ₱14,500 → ₱30.00)
  *
  *   PhilHealth: total = 2_000_000 × 500 / 10_000 = 100_000
@@ -601,7 +601,7 @@ it('case 9: PhilHealth floor (₱8,000)', function () {
  *
  *   Totals:
  *     total_employee_deductions    = 100_000 + 50_000 + 20_000 +    0 = 170_000 (₱1,700.00)
- *     total_employer_contributions = 180_000 +  3_000 + 50_000 + 20_000 = 253_000 (₱2,530.00)
+ *     total_employer_contributions = 200_000 +  3_000 + 50_000 + 20_000 = 273_000 (₱2,730.00)
  *     net_pay                      = 2_000_000 − 170_000                = 1_830_000 (₱18,300.00)
  */
 it('case 10: Pag-IBIG cap (₱20,000)', function () {
@@ -619,7 +619,7 @@ it('case 10: Pag-IBIG cap (₱20,000)', function () {
     expect($result->basicPay->centavos())->toBe(2_000_000)
         ->and($result->grossPay->centavos())->toBe(2_000_000)
         ->and($result->sssEmployee->centavos())->toBe(100_000)
-        ->and($result->sssEmployer->centavos())->toBe(180_000)
+        ->and($result->sssEmployer->centavos())->toBe(200_000)
         ->and($result->sssEmployerEc->centavos())->toBe(3_000)
         ->and($result->philhealthEmployee->centavos())->toBe(50_000)
         ->and($result->philhealthEmployer->centavos())->toBe(50_000)
@@ -628,7 +628,7 @@ it('case 10: Pag-IBIG cap (₱20,000)', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(0)
         ->and($result->taxableIncome->centavos())->toBe(1_830_000)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(170_000)
-        ->and($result->totalEmployerContributions->centavos())->toBe(253_000)
+        ->and($result->totalEmployerContributions->centavos())->toBe(273_000)
         ->and($result->netPay->centavos())->toBe(1_830_000);
 });
 
@@ -649,7 +649,7 @@ it('case 10: Pag-IBIG cap (₱20,000)', function () {
  *
  *   SSS (band MSC ₱30,000; lower=2_975_000, upper=3_025_000):
  *     ee = round(3_000_000 × 500 / 10_000) = 150_000 (₱1,500)
- *     er = round(3_000_000 × 900 / 10_000) = 270_000 (₱2,700)
+ *     er = round(3_000_000 × 1000 / 10_000) = 300_000 (₱3,000)
  *     ec = 3_000 (MSC > ₱14,500 → ₱30.00)
  *     contribution_base = 3_000_000
  *
@@ -679,7 +679,7 @@ it('case 10: Pag-IBIG cap (₱20,000)', function () {
  *
  *   Totals:
  *     totalEmployeeDeductions    = 150_000 + 75_000 + 20_000 + 100_755 + 50_000 + 0 + 0 = 395_755
- *     totalEmployerContributions = 270_000 +  3_000 + 75_000 + 20_000 + 0               = 368_000
+ *     totalEmployerContributions = 300_000 +  3_000 + 75_000 + 20_000 + 0               = 398_000
  *     netPay                     = 3_150_000 − 395_755                                  = 2_754_245 (₱27,542.45)
  */
 it('case 11: rice subsidy + HMO deduction (non-taxable on both ends)', function () {
@@ -720,7 +720,7 @@ it('case 11: rice subsidy + HMO deduction (non-taxable on both ends)', function 
         ->and($result->allowancesNonTaxable->centavos())->toBe(150_000)
         ->and($result->grossPay->centavos())->toBe(3_150_000)
         ->and($result->sssEmployee->centavos())->toBe(150_000)
-        ->and($result->sssEmployer->centavos())->toBe(270_000)
+        ->and($result->sssEmployer->centavos())->toBe(300_000)
         ->and($result->sssEmployerEc->centavos())->toBe(3_000)
         ->and($result->philhealthEmployee->centavos())->toBe(75_000)
         ->and($result->philhealthEmployer->centavos())->toBe(75_000)
@@ -731,7 +731,7 @@ it('case 11: rice subsidy + HMO deduction (non-taxable on both ends)', function 
         ->and($result->birWithholdingTax->centavos())->toBe(100_755)
         ->and($result->taxableIncome->centavos())->toBe(2_755_000)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(395_755)
-        ->and($result->totalEmployerContributions->centavos())->toBe(368_000)
+        ->and($result->totalEmployerContributions->centavos())->toBe(398_000)
         ->and($result->netPay->centavos())->toBe(2_754_245);
 });
 
@@ -788,7 +788,7 @@ it('case 12: mid-life loan amortization (₱5,000/month)', function () {
         ->and($result->taxableIncome->centavos())->toBe(4_192_500)
         ->and($result->loanDeductions->centavos())->toBe(500_000)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(1_166_840)
-        ->and($result->totalEmployerContributions->centavos())->toBe(450_500)
+        ->and($result->totalEmployerContributions->centavos())->toBe(485_500)
         ->and($result->netPay->centavos())->toBe(3_333_160);
 
     // Read-only at compute time: the loan row is unmutated.
@@ -823,7 +823,7 @@ it('case 12: mid-life loan amortization (₱5,000/month)', function () {
  *
  *   Totals:
  *     totalEE = 175_000 + 112_500 + 20_000 + 559_340 + 0 + 0 + 0 = 866_840
- *     totalER = 315_000 + 3_000 + 112_500 + 20_000 + 0          = 450_500
+ *     totalER = 350_000 + 3_000 + 112_500 + 20_000 + 0          = 485_500
  *     netPay  = 5_500_000 − 866_840                              = 4_633_160 (₱46,331.60)
  */
 it('case 13: one-off taxable bonus adjustment', function () {
@@ -858,7 +858,7 @@ it('case 13: one-off taxable bonus adjustment', function () {
         ->and($result->birWithholdingTax->centavos())->toBe(559_340)
         ->and($result->taxableIncome->centavos())->toBe(5_192_500)
         ->and($result->totalEmployeeDeductions->centavos())->toBe(866_840)
-        ->and($result->totalEmployerContributions->centavos())->toBe(450_500)
+        ->and($result->totalEmployerContributions->centavos())->toBe(485_500)
         ->and($result->netPay->centavos())->toBe(4_633_160);
 });
 

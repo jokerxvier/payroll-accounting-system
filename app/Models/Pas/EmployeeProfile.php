@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Models\Lms\Staff;
 use Database\Factories\EmployeeProfileFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -13,6 +14,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 /**
+ * @property string $currency
+ * @property int $school_id
+ *
  * Payroll profile for an LMS staff record.
  *
  * Bridges to App\Models\Lms\Staff (sm_staffs.id) via the `lms_staff_id` column.
@@ -30,6 +34,7 @@ final class EmployeeProfile extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
     use HasFactory;
 
     public const EMPLOYMENT_CLASSIFICATIONS = ['regular', 'probationary', 'contractual', 'part_time'];
@@ -67,6 +72,7 @@ final class EmployeeProfile extends Model
      */
     protected $fillable = [
         'school_id',
+        'currency',
         'lms_staff_id',
         'employment_classification',
         'pay_frequency',

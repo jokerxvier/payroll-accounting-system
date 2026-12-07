@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -134,7 +135,7 @@ export default function JournalIndex({
         <>
             <Head title="Journal" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Journal"
@@ -367,7 +368,7 @@ export default function JournalIndex({
                         </Button>
                     </div>
                 ) : null}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}

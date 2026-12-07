@@ -61,10 +61,10 @@ function renderShow(
     contribution: StatutoryContributionRow,
     {
         history = [],
-        can = { update: true, void: true },
+        can = { create: true, update: true, void: true },
     }: {
         history?: StatutoryContributionRow[];
-        can?: { update: boolean; void: boolean };
+        can?: { create: boolean; update: boolean; void: boolean };
     } = {},
 ) {
     return render(
@@ -148,8 +148,13 @@ describe('ContributionTablesShow — action button gating', () => {
     });
 
     it('hides Edit and Void buttons when can.update and can.void are false', () => {
-        renderShow(makeRow(), { can: { update: false, void: false } });
+        renderShow(makeRow(), {
+            can: { create: false, update: false, void: false },
+        });
 
+        expect(
+            screen.queryByRole('link', { name: /Add new version/ }),
+        ).not.toBeInTheDocument();
         expect(
             screen.queryByRole('link', { name: /^Edit$/ }),
         ).not.toBeInTheDocument();
@@ -159,7 +164,9 @@ describe('ContributionTablesShow — action button gating', () => {
     });
 
     it('shows Edit and Void buttons when can.update and can.void are true', () => {
-        renderShow(makeRow(), { can: { update: true, void: true } });
+        renderShow(makeRow(), {
+            can: { create: true, update: true, void: true },
+        });
 
         expect(
             screen.getByRole('link', { name: /^Edit$/ }),

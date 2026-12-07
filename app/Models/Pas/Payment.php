@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Models\User;
 use App\Services\Accounting\InvoiceBalanceService;
 use App\ValueObjects\Money;
@@ -36,6 +37,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * deleted — they are the record of what was applied, and they stop counting
  * on their own once the payment is no longer posted.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property string $type
@@ -59,6 +61,7 @@ final class Payment extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<PaymentFactory> */
     use HasFactory;
@@ -112,6 +115,7 @@ final class Payment extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'type',
         'contact_id',
         'payment_date',
@@ -227,12 +231,12 @@ final class Payment extends Model
 
     public function amount(): Money
     {
-        return Money::fromCentavos($this->amount_centavos);
+        return Money::fromCentavos($this->amount_centavos, $this->currency);
     }
 
     public function allocated(): Money
     {
-        return Money::fromCentavos($this->allocated_centavos);
+        return Money::fromCentavos($this->allocated_centavos, $this->currency);
     }
 
     /**

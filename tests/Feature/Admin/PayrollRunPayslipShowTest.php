@@ -5,9 +5,21 @@ declare(strict_types=1);
 use App\Models\Pas\PayrollRun;
 use App\Models\Pas\Payslip;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 
 uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    useLmsSqliteMirror();
+    Schema::create('sm_staffs', function (Blueprint $table): void {
+        $table->id();
+        $table->string('full_name')->nullable();
+        $table->string('staff_no')->nullable();
+        $table->string('email')->nullable();
+    });
+});
 
 function authPayslipShowAs(string $role): User
 {

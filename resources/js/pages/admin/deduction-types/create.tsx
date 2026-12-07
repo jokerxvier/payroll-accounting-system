@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { DeductionTypeForm } from '@/components/admin/deduction-type-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,7 +14,7 @@ export default function DeductionTypesCreate() {
         <>
             <Head title="New deduction type" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ADMIN"
                     title="New deduction type"
@@ -29,7 +30,7 @@ export default function DeductionTypesCreate() {
                 />
 
                 <DeductionTypeForm mode={{ kind: 'create' }} />
-            </div>
+            </PageContainer>
         </>
     );
 }

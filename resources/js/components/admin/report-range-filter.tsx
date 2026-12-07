@@ -31,6 +31,7 @@ export function ReportRangeFilter({
     onFrom,
     onTo,
     onApply,
+    showPresets = true,
 }: {
     preset: DashboardPreset;
     from: string;
@@ -40,6 +41,8 @@ export function ReportRangeFilter({
     onFrom: (value: string) => void;
     onTo: (value: string) => void;
     onApply: () => void;
+    /** Date-only reports do not resolve school accounting-period presets. */
+    showPresets?: boolean;
 }) {
     const presets: Array<{ value: DashboardPreset; label: string }> = [
         { value: 'month', label: 'This month' },
@@ -51,22 +54,26 @@ export function ReportRangeFilter({
     return (
         <Card>
             <CardContent className="flex flex-wrap items-end gap-3 pt-6">
-                <div className="flex flex-wrap gap-2">
-                    {presets.map((option) => (
-                        <Button
-                            key={option.value}
-                            type="button"
-                            size="sm"
-                            variant={
-                                preset === option.value ? 'default' : 'outline'
-                            }
-                            disabled={processing}
-                            onClick={() => onPreset(option.value)}
-                        >
-                            {option.label}
-                        </Button>
-                    ))}
-                </div>
+                {showPresets && (
+                    <div className="flex flex-wrap gap-2">
+                        {presets.map((option) => (
+                            <Button
+                                key={option.value}
+                                type="button"
+                                size="sm"
+                                variant={
+                                    preset === option.value
+                                        ? 'default'
+                                        : 'outline'
+                                }
+                                disabled={processing}
+                                onClick={() => onPreset(option.value)}
+                            >
+                                {option.label}
+                            </Button>
+                        ))}
+                    </div>
+                )}
 
                 {/*
                   The pickers stay visible on a preset so the range it resolved
@@ -79,7 +86,9 @@ export function ReportRangeFilter({
                         id="from"
                         value={from}
                         onChange={onFrom}
-                        disabled={preset !== 'custom'}
+                        disabled={
+                            processing || (showPresets && preset !== 'custom')
+                        }
                     />
                 </div>
                 <div className="w-[11rem] space-y-1">
@@ -88,11 +97,13 @@ export function ReportRangeFilter({
                         id="to"
                         value={to}
                         onChange={onTo}
-                        disabled={preset !== 'custom'}
+                        disabled={
+                            processing || (showPresets && preset !== 'custom')
+                        }
                     />
                 </div>
 
-                {preset === 'custom' ? (
+                {!showPresets || preset === 'custom' ? (
                     <Button
                         type="button"
                         disabled={processing}

@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Services\Accounting\InvoiceBalanceService;
 use App\ValueObjects\Money;
 use Database\Factories\Pas\PaymentAllocationFactory;
@@ -22,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * {@see InvoiceBalanceService} only sums allocations
  * belonging to posted payments. Undoing a payment therefore deletes nothing.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property int $payment_id
@@ -32,6 +34,7 @@ final class PaymentAllocation extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<PaymentAllocationFactory> */
     use HasFactory;
@@ -41,6 +44,7 @@ final class PaymentAllocation extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'payment_id',
         'invoice_id',
         'amount_centavos',
@@ -65,7 +69,7 @@ final class PaymentAllocation extends Model
 
     public function amount(): Money
     {
-        return Money::fromCentavos($this->amount_centavos);
+        return Money::fromCentavos($this->amount_centavos, $this->currency);
     }
 
     /** @return BelongsTo<Payment, $this> */

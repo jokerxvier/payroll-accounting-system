@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Actions\Currencies\CreateCurrency;
 use App\Exports\BalanceSheetExport;
 use App\Exports\IncomeStatementExport;
 use App\Models\Pas\AccountingPeriod;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\JournalEntry;
 use App\Models\Pas\JournalEntryLine;
+use App\Models\Pas\School;
 use App\Models\User;
 use App\Services\Accounting\Reports\FinancialStatementService;
 use App\Services\Accounting\Reports\StatementColumnResolver;
@@ -298,7 +300,7 @@ it('writes a variable number of columns to the income statement file', function 
     $tuition = $rows->firstWhere(1, '4100');
 
     expect($export->headings())->toBe([
-        'Section', 'Code', 'Account', 'Aug 2026', 'Aug 2025', 'Variance', 'Variance %',
+        'Section', 'Code', 'Account', 'Aug 2026 (PHP)', 'Aug 2025 (PHP)', 'Variance', 'Variance %',
     ])
         ->and($tuition)->toBe(['Revenue', '4100', $this->income->name, '5000.00', '4000.00', '1000.00', '25.00%'])
         ->and($rows->last()[2])->toBe('Net income');
@@ -311,10 +313,35 @@ it('closes the balance sheet file with the balance check', function () {
         app(FinancialStatementService::class)->balanceSheet(CarbonImmutable::parse('2026-08-31')),
     );
 
-    expect($export->headings())->toBe(['Section', 'Code', 'Account', 'As at 31 Aug 2026', 'Note'])
+    expect($export->headings())->toBe(['Section', 'Code', 'Account', 'As at 31 Aug 2026 (PHP)', 'Note'])
         ->and($export->collection()->last())->toBe([
             '', '', 'Assets less liabilities and equity', '0.00', 'Balanced',
         ]);
+});
+
+it('labels accounting PDF notes and Excel amounts with an added currency', function (): void {
+    app(CreateCurrency::class)->execute('EUR', true);
+    School::current()->update(['base_currency' => 'EUR']);
+    postedStatementEntry('2026-08-15', 500_050);
+    $service = app(FinancialStatementService::class);
+    $columns = (new StatementColumnResolver)->resolve(
+        CarbonImmutable::parse('2026-08-01'), CarbonImmutable::parse('2026-08-31'), 'previous_year',
+    );
+    $statement = $service->incomeStatement($columns);
+    $sheet = $service->balanceSheet(CarbonImmutable::parse('2026-08-31'), compareAsAt: CarbonImmutable::parse('2026-07-31'));
+    foreach ([
+        ['income-statement', ['statement' => $statement]],
+        ['balance-sheet', ['sheet' => $sheet, 'notices' => []]],
+    ] as [$report, $data]) {
+        $this->view('reports.'.$report.'-pdf', [...$data, 'generatedAt' => CarbonImmutable::now()])
+            ->assertSee('Amounts in EUR')->assertSee('EUR 5,000.50')->assertDontSee('Philippine pesos');
+    }
+    $incomeExport = new IncomeStatementExport($statement);
+    $balanceExport = new BalanceSheetExport($sheet);
+    expect($incomeExport->headings()[3])->toContain('(EUR)')
+        ->and($incomeExport->collection()->firstWhere(1, '4100')[3])->toBe('5000.50')
+        ->and($balanceExport->headings()[3])->toContain('(EUR)')
+        ->and($balanceExport->collection()->firstWhere(1, '1100')[3])->toBe('5000.50');
 });
 
 /* ── Balance sheet: comparison ──────────────────────────────────────── */
@@ -389,7 +416,7 @@ it('writes both dates and their variance to the balance sheet file', function ()
     $rows = $export->collection();
 
     expect($export->headings())->toBe([
-        'Section', 'Code', 'Account', 'As at 31 Aug 2026', 'As at 31 Jul 2026', 'Variance', 'Variance %', 'Note',
+        'Section', 'Code', 'Account', 'As at 31 Aug 2026 (PHP)', 'As at 31 Jul 2026 (PHP)', 'Variance', 'Variance %', 'Note',
     ])
         ->and($rows->firstWhere(1, '1100'))->toBe([
             'Current assets', '1100', $this->cash->name, '8000.00', '3000.00', '5000.00', '166.67%', '',

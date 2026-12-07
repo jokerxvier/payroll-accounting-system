@@ -4,43 +4,19 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Models\Pas\School;
 use App\Models\User;
+use App\Support\DemoSeedGuard;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use LogicException;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
- * Seeds four demo accounts for the login page's "Demo as X" buttons.
- *
- * Phase A.2 update: identity now lives in two places — the LMS-owned
- * `users` table (canonical, the password is verified against it during
- * login) and the payroll-DB-owned `pas_users` table (Fortify session +
- * 2FA + email verification state). This seeder writes both, id-preserved,
- * mirroring exactly what the production login flow does on first login.
- *
- * Idempotent — re-running keeps the same row ids and refreshes only the
- * password + email_verified_at. Names and role_ids on the LMS side are
- * not rewritten so a manual LMS-side change is preserved.
- *
- * NOT registered in DatabaseSeeder::run() — invoke explicitly:
- *
- *     php artisan db:seed --class=DemoUsersSeeder
- *
- * The four LMS role_id values below are picked so that the on-login
- * role-sync listener (App\Listeners\AssignPayrollRoleOnLogin) preserves
- * the seeded payroll role on subsequent logins:
- *
- *   - super-admin       → role_id 1   (LMS "Super admin",  mapped)
- *   - payroll-officer   → role_id 6   (LMS "Accountant",   mapped)
- *   - hr                → role_id 15  (LMS "HR Officer",   mapped)
- *   - auditor           → role_id null (listener logs a warning + returns
- *                                       early; seeded Spatie role survives)
- *
- * Depends on RoleSeeder having run first (the four payroll roles must
- * already exist in pas_roles). RoleSeeder is invoked at the top of run()
- * and is itself idempotent.
+ * Legacy demo-user fixtures for isolated SQLite tests only. Production/demo
+ * school provisioning must use its separately guarded fictional data setup.
  */
 final class DemoUsersSeeder extends Seeder
 {
@@ -78,15 +54,17 @@ final class DemoUsersSeeder extends Seeder
             'email' => 'auditor@demo.test',
             'full_name' => 'Demo Auditor',
             'role' => 'auditor',
-            // role_id NULL → AssignPayrollRoleOnLogin returns early without
-            // touching the user's roles. Without this, the listener would
-            // resync auditor to "employee" on first login.
+            // This test-only auditor is payroll-native and school-bound.
             'lms_role_id' => null,
         ],
     ];
 
     public function run(): void
     {
+        DemoSeedGuard::assertTestingMirror();
+        if (School::current() === null) {
+            throw new LogicException('A school must be selected before seeding demo users.');
+        }
         // Ensure the role taxonomy exists. RoleSeeder is itself idempotent.
         $this->call(RoleSeeder::class);
 
@@ -102,7 +80,9 @@ final class DemoUsersSeeder extends Seeder
 
             $passwordHash = Hash::make('password');
 
-            $this->upsertLmsUser($existingId, $account, $passwordHash, $now);
+            if ($account['lms_role_id'] !== null) {
+                $this->upsertLmsUser($existingId, $account, $passwordHash, $now);
+            }
             $this->upsertPasUser($existingId, $account, $passwordHash, $now);
 
             User::query()->find($existingId)?->syncRoles([$account['role']]);
@@ -221,9 +201,14 @@ final class DemoUsersSeeder extends Seeder
     private function upsertPasUser(int $id, array $account, string $passwordHash, Carbon $now): void
     {
         $existing = DB::table('pas_users')->where('id', $id)->first();
+        $schoolId = School::current()?->id;
+        if ($existing !== null && $existing->school_id !== null && (int) $existing->school_id !== $schoolId) {
+            throw new LogicException('Demo identities cannot move between schools.');
+        }
 
         $payload = [
-            'lms_user_id' => $id,
+            'school_id' => $schoolId,
+            'lms_user_id' => $account['lms_role_id'] === null ? null : $id,
             'name' => $account['full_name'],
             'email' => $account['email'],
             'password' => $passwordHash,

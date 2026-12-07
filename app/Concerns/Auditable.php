@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Concerns;
 
 use App\Observers\AuditObserver;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * Opt a Pas\* model into the centralized audit trail.
@@ -29,7 +30,9 @@ trait Auditable
     public static function bootAuditable(): void
     {
         foreach (['created', 'updated', 'deleted'] as $event) {
-            static::registerModelEvent($event, AuditObserver::class.'@'.$event);
+            static::registerModelEvent($event, static function (Model $model) use ($event): void {
+                app(AuditObserver::class)->{$event}($model);
+            });
         }
     }
 

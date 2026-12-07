@@ -9,9 +9,12 @@ use App\Services\Accounting\Reports\BalanceSheetColumn;
 use App\Services\Accounting\Reports\StatementLine;
 use App\Services\Accounting\Reports\StatementSectionMap;
 use App\Support\Centavos;
+use App\Support\CurrencyFormatter;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithProperties;
+use Maatwebsite\Excel\Concerns\WithTitle;
 
 /**
  * Phase 5 Slice 8b — the Balance Sheet as xlsx or csv.
@@ -24,7 +27,7 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
  * are part of what the statement says — but they are not additional to the
  * line above them, and a reader summing the column must be able to tell.
  */
-final class BalanceSheetExport implements FromCollection, WithHeadings
+final class BalanceSheetExport implements FromCollection, WithHeadings, WithProperties, WithTitle
 {
     public function __construct(private readonly BalanceSheet $sheet) {}
 
@@ -36,7 +39,7 @@ final class BalanceSheetExport implements FromCollection, WithHeadings
             'Code',
             'Account',
             ...array_map(
-                static fn (BalanceSheetColumn $column): string => $column->label(),
+                static fn (BalanceSheetColumn $column): string => $column->label().' ('.CurrencyFormatter::code().')',
                 $this->sheet->columns,
             ),
             ...($this->sheet->hasVariance() ? ['Variance', 'Variance %'] : []),
@@ -108,5 +111,16 @@ final class BalanceSheetExport implements FromCollection, WithHeadings
         $row[] = $this->sheet->isBalanced() ? 'Balanced' : 'NOT BALANCED';
 
         return $row;
+    }
+
+    /** @return array<string, string> */
+    public function properties(): array
+    {
+        return ['description' => 'Currency: '.CurrencyFormatter::code().'. Amounts are in major currency units.'];
+    }
+
+    public function title(): string
+    {
+        return 'Amounts ('.CurrencyFormatter::code().')';
     }
 }

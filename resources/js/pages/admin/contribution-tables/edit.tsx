@@ -10,7 +10,9 @@ import { PercentageWithCapForm } from '@/components/admin/contribution-table-for
 import { SalaryBandForm } from '@/components/admin/contribution-table-forms/salary-band-form';
 import { TieredPercentageForm } from '@/components/admin/contribution-table-forms/tiered-percentage-form';
 import InputError from '@/components/input-error';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { RecordCurrency } from '@/components/record-currency';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -98,7 +100,15 @@ function buildInitialState(row: StatutoryContributionRow): FormShape {
     };
 }
 
-export default function ContributionTablesEdit({
+export default function ContributionTablesEdit(props: Props) {
+    return (
+        <RecordCurrency currency={props.contribution.currency} display="code">
+            <ContributionTablesEditContent {...props} />
+        </RecordCurrency>
+    );
+}
+
+function ContributionTablesEditContent({
     contribution,
     algorithmOptions,
 }: Props) {
@@ -170,7 +180,7 @@ export default function ContributionTablesEdit({
         <>
             <Head title={`Edit ${contribution.contribution_code}`} />
 
-            <div className="mx-auto max-w-2xl space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ADMIN"
                     title={`Edit ${contribution.contribution_code}`}
@@ -184,279 +194,295 @@ export default function ContributionTablesEdit({
                         </Button>
                     }
                 />
+                <div className="flex w-full max-w-2xl min-w-0 flex-col gap-6">
+                    <div
+                        role="status"
+                        className="flex items-start gap-3 rounded-md border border-info/40 bg-info/15 p-4 text-sm text-info"
+                    >
+                        <Info
+                            aria-hidden="true"
+                            className="mt-0.5 h-4 w-4 flex-shrink-0"
+                        />
+                        <p className="leading-relaxed">
+                            This row is editable because no payroll has used it
+                            yet (effective_from is in the future). It will
+                            become read-only on{' '}
+                            <span className="font-semibold tabular-nums">
+                                {effectiveFromLabel}
+                            </span>
+                            . After that, create a new version instead.
+                        </p>
+                    </div>
 
-                <div
-                    role="status"
-                    className="flex items-start gap-3 rounded-md border border-info/40 bg-info/15 p-4 text-sm text-info"
-                >
-                    <Info
-                        aria-hidden="true"
-                        className="mt-0.5 h-4 w-4 flex-shrink-0"
-                    />
-                    <p className="leading-relaxed">
-                        This row is editable because no payroll has used it yet
-                        (effective_from is in the future). It will become
-                        read-only on{' '}
-                        <span className="font-semibold tabular-nums">
-                            {effectiveFromLabel}
-                        </span>
-                        . After that, create a new version instead.
-                    </p>
-                </div>
+                    <form
+                        onSubmit={handleSubmit}
+                        className="space-y-6"
+                        noValidate
+                    >
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="font-serif text-base">
+                                    Basic info
+                                </CardTitle>
+                                <CardDescription>
+                                    The contribution code is locked. To register
+                                    a different code, use the Add new version
+                                    action from the show page.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-4">
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="contribution_code">
+                                            Contribution code
+                                        </Label>
+                                        <Input
+                                            id="contribution_code"
+                                            className="font-mono uppercase"
+                                            value={data.contribution_code}
+                                            disabled
+                                            readOnly
+                                            aria-describedby="contribution_code-help"
+                                        />
+                                        <p
+                                            id="contribution_code-help"
+                                            className="text-xs text-muted-foreground"
+                                        >
+                                            Contribution code cannot be changed
+                                            on edit. Create a new version with
+                                            the desired code via the Add new
+                                            version button on Show.
+                                        </p>
+                                        <InputError
+                                            message={errors.contribution_code}
+                                        />
+                                    </div>
 
-                <form onSubmit={handleSubmit} className="space-y-6" noValidate>
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="font-serif text-base">
-                                Basic info
-                            </CardTitle>
-                            <CardDescription>
-                                The contribution code is locked. To register a
-                                different code, use the Add new version action
-                                from the show page.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="effective_from">
+                                            Effective from
+                                        </Label>
+                                        <DatePicker
+                                            id="effective_from"
+                                            value={data.effective_from}
+                                            onChange={(v) =>
+                                                setField('effective_from', v)
+                                            }
+                                            placeholder="Select start date"
+                                            ariaInvalid={Boolean(
+                                                errors.effective_from,
+                                            )}
+                                        />
+                                        <InputError
+                                            message={errors.effective_from}
+                                        />
+                                    </div>
+                                </div>
+
                                 <div className="grid gap-2">
-                                    <Label htmlFor="contribution_code">
-                                        Contribution code
-                                    </Label>
+                                    <Label htmlFor="label">Label</Label>
                                     <Input
-                                        id="contribution_code"
-                                        className="font-mono uppercase"
-                                        value={data.contribution_code}
-                                        disabled
-                                        readOnly
-                                        aria-describedby="contribution_code-help"
-                                    />
-                                    <p
-                                        id="contribution_code-help"
-                                        className="text-xs text-muted-foreground"
-                                    >
-                                        Contribution code cannot be changed on
-                                        edit. Create a new version with the
-                                        desired code via the Add new version
-                                        button on Show.
-                                    </p>
-                                    <InputError
-                                        message={errors.contribution_code}
-                                    />
-                                </div>
-
-                                <div className="grid gap-2">
-                                    <Label htmlFor="effective_from">
-                                        Effective from
-                                    </Label>
-                                    <DatePicker
-                                        id="effective_from"
-                                        value={data.effective_from}
-                                        onChange={(v) =>
-                                            setField('effective_from', v)
+                                        id="label"
+                                        type="text"
+                                        maxLength={120}
+                                        value={data.label}
+                                        onChange={(e) =>
+                                            setField('label', e.target.value)
                                         }
-                                        placeholder="Select start date"
-                                        ariaInvalid={Boolean(
-                                            errors.effective_from,
-                                        )}
+                                        placeholder="e.g. SSS contribution (2026)"
                                     />
-                                    <InputError
-                                        message={errors.effective_from}
-                                    />
+                                    <InputError message={errors.label} />
                                 </div>
-                            </div>
 
-                            <div className="grid gap-2">
-                                <Label htmlFor="label">Label</Label>
-                                <Input
-                                    id="label"
-                                    type="text"
-                                    maxLength={120}
-                                    value={data.label}
-                                    onChange={(e) =>
-                                        setField('label', e.target.value)
-                                    }
-                                    placeholder="e.g. SSS contribution (2026)"
-                                />
-                                <InputError message={errors.label} />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="notes">Notes</Label>
-                                <textarea
-                                    id="notes"
-                                    rows={3}
-                                    value={data.notes}
-                                    onChange={(e) =>
-                                        setField('notes', e.target.value)
-                                    }
-                                    placeholder="Source citation, regulation number, etc."
-                                    className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                                />
-                                <InputError message={errors.notes} />
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="font-serif text-base">
-                                Algorithm
-                            </CardTitle>
-                            <CardDescription>
-                                Determines how the rules below are interpreted
-                                when the engine computes payroll.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <div className="grid gap-2 sm:max-w-sm">
-                                <Label htmlFor="algorithm">
-                                    Computation algorithm
-                                </Label>
-                                <Select
-                                    value={data.algorithm}
-                                    onValueChange={(v) =>
-                                        setField('algorithm', v)
-                                    }
-                                >
-                                    <SelectTrigger
-                                        id="algorithm"
-                                        className="w-full"
-                                    >
-                                        <SelectValue placeholder="Select an algorithm" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {algorithmOptions.map((algorithm) => (
-                                            <SelectItem
-                                                key={algorithm}
-                                                value={algorithm}
-                                            >
-                                                {algorithmLabel(algorithm)}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                <InputError message={errors.algorithm} />
-                            </div>
-
-                            <div className="grid gap-4 sm:grid-cols-2">
                                 <div className="grid gap-2">
-                                    <Label htmlFor="applies_to">
-                                        Applies to
+                                    <Label htmlFor="notes">Notes</Label>
+                                    <textarea
+                                        id="notes"
+                                        rows={3}
+                                        value={data.notes}
+                                        onChange={(e) =>
+                                            setField('notes', e.target.value)
+                                        }
+                                        placeholder="Source citation, regulation number, etc."
+                                        className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                                    />
+                                    <InputError message={errors.notes} />
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="font-serif text-base">
+                                    Algorithm
+                                </CardTitle>
+                                <CardDescription>
+                                    Determines how the rules below are
+                                    interpreted when the engine computes
+                                    payroll.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-4">
+                                <div className="grid gap-2 sm:max-w-sm">
+                                    <Label htmlFor="algorithm">
+                                        Computation algorithm
                                     </Label>
                                     <Select
-                                        value={data.applies_to}
+                                        value={data.algorithm}
                                         onValueChange={(v) =>
-                                            setField(
-                                                'applies_to',
-                                                v as StatutoryContributionAppliesTo,
-                                            )
+                                            setField('algorithm', v)
                                         }
                                     >
                                         <SelectTrigger
-                                            id="applies_to"
+                                            id="algorithm"
                                             className="w-full"
-                                            aria-describedby="applies_to-help"
                                         >
-                                            <SelectValue />
+                                            <SelectValue placeholder="Select an algorithm" />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            <SelectItem value="gross_pay">
-                                                Gross pay
-                                            </SelectItem>
-                                            <SelectItem value="taxable_income">
-                                                Taxable income
-                                            </SelectItem>
+                                            {algorithmOptions.map(
+                                                (algorithm) => (
+                                                    <SelectItem
+                                                        key={algorithm}
+                                                        value={algorithm}
+                                                    >
+                                                        {algorithmLabel(
+                                                            algorithm,
+                                                        )}
+                                                    </SelectItem>
+                                                ),
+                                            )}
                                         </SelectContent>
                                     </Select>
-                                    <p
-                                        id="applies_to-help"
-                                        className="text-xs text-muted-foreground"
-                                    >
-                                        Most contributions apply to gross pay.
-                                        Income tax usually applies to taxable
-                                        income (gross minus statutory
-                                        deductions).
-                                    </p>
-                                    <InputError message={errors.applies_to} />
+                                    <InputError message={errors.algorithm} />
                                 </div>
 
-                                <div className="grid gap-2">
-                                    <Label htmlFor="application_order">
-                                        Application order
-                                    </Label>
-                                    <Input
-                                        id="application_order"
-                                        inputMode="numeric"
-                                        pattern="[0-9]*"
-                                        value={data.application_order}
-                                        onChange={(e) =>
-                                            setField(
-                                                'application_order',
-                                                e.target.value,
-                                            )
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="applies_to">
+                                            Applies to
+                                        </Label>
+                                        <Select
+                                            value={data.applies_to}
+                                            onValueChange={(v) =>
+                                                setField(
+                                                    'applies_to',
+                                                    v as StatutoryContributionAppliesTo,
+                                                )
+                                            }
+                                        >
+                                            <SelectTrigger
+                                                id="applies_to"
+                                                className="w-full"
+                                                aria-describedby="applies_to-help"
+                                            >
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="gross_pay">
+                                                    Gross pay
+                                                </SelectItem>
+                                                <SelectItem value="taxable_income">
+                                                    Taxable income
+                                                </SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                        <p
+                                            id="applies_to-help"
+                                            className="text-xs text-muted-foreground"
+                                        >
+                                            Most contributions apply to gross
+                                            pay. Income tax usually applies to
+                                            taxable income (gross minus
+                                            statutory deductions).
+                                        </p>
+                                        <InputError
+                                            message={errors.applies_to}
+                                        />
+                                    </div>
+
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="application_order">
+                                            Application order
+                                        </Label>
+                                        <Input
+                                            id="application_order"
+                                            inputMode="numeric"
+                                            pattern="[0-9]*"
+                                            value={data.application_order}
+                                            onChange={(e) =>
+                                                setField(
+                                                    'application_order',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="100"
+                                            className="text-right tabular-nums"
+                                            aria-describedby="application_order-help"
+                                        />
+                                        <p
+                                            id="application_order-help"
+                                            className="text-xs text-muted-foreground"
+                                        >
+                                            Lower numbers run first. SSS=10,
+                                            PhilHealth=20, Pag-IBIG=30, BIR=90.
+                                        </p>
+                                        <InputError
+                                            message={errors.application_order}
+                                        />
+                                    </div>
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="font-serif text-base">
+                                    Rules
+                                </CardTitle>
+                                <CardDescription>
+                                    Algorithm-specific configuration. Stored as
+                                    JSON on the row.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                {data.algorithm === '' ? (
+                                    <div className="flex items-start gap-3 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+                                        <Lightbulb
+                                            aria-hidden="true"
+                                            className="mt-0.5 h-4 w-4 flex-shrink-0"
+                                        />
+                                        <p>
+                                            Pick an algorithm above to configure
+                                            rules.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <RulesSubform
+                                        algorithm={data.algorithm}
+                                        value={data.rules}
+                                        onChange={(next) =>
+                                            setField('rules', next)
                                         }
-                                        placeholder="100"
-                                        className="text-right tabular-nums"
-                                        aria-describedby="application_order-help"
+                                        errors={
+                                            errors as Record<string, string>
+                                        }
                                     />
-                                    <p
-                                        id="application_order-help"
-                                        className="text-xs text-muted-foreground"
-                                    >
-                                        Lower numbers run first. SSS=10,
-                                        PhilHealth=20, Pag-IBIG=30, BIR=90.
-                                    </p>
-                                    <InputError
-                                        message={errors.application_order}
-                                    />
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
+                                )}
+                            </CardContent>
+                        </Card>
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="font-serif text-base">
-                                Rules
-                            </CardTitle>
-                            <CardDescription>
-                                Algorithm-specific configuration. Stored as JSON
-                                on the row.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            {data.algorithm === '' ? (
-                                <div className="flex items-start gap-3 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-                                    <Lightbulb
-                                        aria-hidden="true"
-                                        className="mt-0.5 h-4 w-4 flex-shrink-0"
-                                    />
-                                    <p>
-                                        Pick an algorithm above to configure
-                                        rules.
-                                    </p>
-                                </div>
-                            ) : (
-                                <RulesSubform
-                                    algorithm={data.algorithm}
-                                    value={data.rules}
-                                    onChange={(next) => setField('rules', next)}
-                                    errors={errors as Record<string, string>}
-                                />
-                            )}
-                        </CardContent>
-                    </Card>
-
-                    <div className="flex items-center justify-end gap-2">
-                        <Button asChild variant="outline" type="button">
-                            <Link href={showHref}>Cancel</Link>
-                        </Button>
-                        <Button type="submit" disabled={processing}>
-                            {processing ? 'Saving…' : 'Save changes'}
-                        </Button>
-                    </div>
-                </form>
-            </div>
+                        <div className="flex items-center justify-end gap-2">
+                            <Button asChild variant="outline" type="button">
+                                <Link href={showHref}>Cancel</Link>
+                            </Button>
+                            <Button type="submit" disabled={processing}>
+                                {processing ? 'Saving…' : 'Save changes'}
+                            </Button>
+                        </div>
+                    </form>
+                </div>
+            </PageContainer>
         </>
     );
 }

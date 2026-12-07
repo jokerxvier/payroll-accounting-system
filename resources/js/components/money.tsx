@@ -1,26 +1,34 @@
-import { formatMoney } from '@/lib/format-money';
+import { useMoneyFormatter } from '@/hooks/use-money-formatter';
 import { cn } from '@/lib/utils';
+import type { CurrencyDisplay } from '@/types/currency';
 
 interface MoneyProps {
     amount: number | string;
     currency?: string;
     signed?: boolean;
     showSymbol?: boolean;
+    display?: CurrencyDisplay;
     className?: string;
 }
 
 export function Money({
     amount,
-    currency = 'PHP',
+    currency,
     signed = false,
-    showSymbol = true,
+    showSymbol,
+    display,
     className,
 }: MoneyProps) {
+    const { formatMoney } = useMoneyFormatter();
     const value = typeof amount === 'string' ? Number(amount) : amount;
 
     // Through the shared formatter, so a figure in a card and the same figure
     // in a chart tooltip cannot be spelled differently.
-    const formatted = formatMoney(value, { showSymbol, currency });
+    const formatted = formatMoney(value, {
+        ...(showSymbol !== undefined ? { showSymbol } : {}),
+        ...(currency !== undefined ? { currency } : {}),
+        ...(display !== undefined ? { display } : {}),
+    });
 
     const isNegative = value < 0;
     const isPositive = value > 0;

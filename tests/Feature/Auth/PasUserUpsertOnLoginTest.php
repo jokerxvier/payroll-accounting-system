@@ -62,7 +62,7 @@ it('creates pas_users on first successful login', function () {
     ]);
 
     $this->assertAuthenticated();
-    $response->assertRedirect(route('dashboard', absolute: false));
+    $response->assertRedirect(route('workspaces.index', absolute: false));
 
     // Phase D.3 dropped id-preservation; cross-reference the row via
     // lms_user_id (the authoritative LMS-side identifier).
@@ -108,7 +108,7 @@ it('updates pas_users on subsequent successful login when LMS password rotates',
     ]);
 
     $this->assertAuthenticated();
-    $response->assertRedirect(route('dashboard', absolute: false));
+    $response->assertRedirect(route('workspaces.index', absolute: false));
 
     $newPasHash = (string) DB::table('pas_users')->where('lms_user_id', $lmsId)->value('password');
 

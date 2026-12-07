@@ -8,22 +8,33 @@ use App\Actions\Accounting\ApproveInvoice;
 use App\Actions\Accounting\CreateInvoiceDraft;
 use App\Actions\Accounting\SendInvoiceEmail;
 use App\Actions\Accounting\StartInvoiceSchedule;
+use App\Actions\Accounting\VoidAndReissueInvoice;
 use App\Actions\Accounting\VoidInvoice;
 use App\Actions\Payments\MintInvoicePayToken;
 use App\Exceptions\ClosedAccountingPeriodException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Accounting\AccountingDocumentCreateRequest;
 use App\Http\Requests\Admin\Accounting\InvoiceRequest;
+use App\Http\Requests\Admin\Accounting\ReissueInvoiceRequest;
+use App\Http\Requests\Admin\Accounting\SendInvoiceRequest;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
 use App\Models\Pas\ContactStudent;
+use App\Models\Pas\CreditNote;
 use App\Models\Pas\Invoice;
+use App\Models\Pas\InvoiceAttachment;
 use App\Models\Pas\InvoiceLine;
 use App\Models\Pas\PaymentAllocation;
 use App\Models\Pas\RecurringInvoice;
 use App\Models\Pas\School;
 use App\Models\Pas\TaxRate;
+use App\Services\Accounting\CreditNoteView;
+use App\Services\Accounting\InvoiceAttachments;
 use App\Services\Accounting\InvoiceHeaderAttributes;
 use App\Services\Accounting\InvoiceLineWriter;
+use App\Services\Accounting\InvoicePdf;
+use App\Services\Accounting\InvoiceReissueRules;
+use App\Services\OrganisationCurrency;
 use App\Support\DayBoundary;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -37,6 +48,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 use RuntimeException;
 use Spatie\Multitenancy\Models\Tenant;
+use Throwable;
 
 /**
  * Admin surface for invoices and bills — Phase 5 Slice 5.
@@ -118,7 +130,7 @@ final class InvoiceController extends Controller
         ]);
     }
 
-    public function create(Request $request): Response
+    public function create(AccountingDocumentCreateRequest $request): Response
     {
         Gate::authorize('create', Invoice::class);
 
@@ -127,7 +139,20 @@ final class InvoiceController extends Controller
 
         return Inertia::render('admin/accounting/invoices/create', [
             'type' => $type,
+            'initialContactId' => $request->filled('contact_id') ? $request->integer('contact_id') : null,
             ...$this->formOptions($type),
+        ]);
+    }
+
+    public function createRecurring(AccountingDocumentCreateRequest $request): Response
+    {
+        Gate::authorize('create', Invoice::class);
+        Gate::authorize('create', RecurringInvoice::class);
+
+        return Inertia::render('admin/accounting/recurring-invoices/create', [
+            'type' => Invoice::TYPE_SALES,
+            'initialContactId' => $request->filled('contact_id') ? $request->integer('contact_id') : null,
+            ...$this->formOptions(Invoice::TYPE_SALES),
         ]);
     }
 
@@ -135,6 +160,7 @@ final class InvoiceController extends Controller
         InvoiceRequest $request,
         CreateInvoiceDraft $draft,
         StartInvoiceSchedule $schedules,
+        InvoiceAttachments $attachments,
     ): RedirectResponse {
         Gate::authorize('create', Invoice::class);
 
@@ -160,8 +186,9 @@ final class InvoiceController extends Controller
         // promise quietly not kept.
         try {
             [$invoice, $schedule] = DB::transaction(
-                function () use ($draft, $schedules, $data, $recurrence): array {
+                function () use ($draft, $schedules, $data, $recurrence, $attachments, $request): array {
                     $invoice = $draft->execute($data, (array) $data['lines']);
+                    $attachments->store($invoice, $request->file('attachments', []), (int) auth()->id());
 
                     return [
                         $invoice,
@@ -203,6 +230,9 @@ final class InvoiceController extends Controller
             'lines.account:id,code,name',
             'lines.taxRate:id,code,name,rate_bps,type',
             'journalEntry:id,entry_number,status',
+            'replacesInvoice:id,number,status',
+            'replacementInvoice:id,number,status,replaces_invoice_id',
+            'attachments',
             // Slice 7 — what has actually been applied to this document.
             // Only posted payments are shown: a draft settles nothing, and
             // listing one here would imply money that has not arrived.
@@ -222,27 +252,37 @@ final class InvoiceController extends Controller
         $invoice->load('lines');
 
         return Inertia::render('admin/accounting/invoices/edit', [
-            'invoice' => [
-                'id' => $invoice->id,
-                'type' => $invoice->type,
-                'contact_id' => $invoice->contact_id,
-                'lms_student_id' => $invoice->lms_student_id,
-                'reference' => $invoice->reference,
-                'issue_date' => $invoice->issue_date->toDateString(),
-                'due_date' => $invoice->due_date?->toDateString(),
-                'is_vat_inclusive' => $invoice->is_vat_inclusive,
-                'notes' => $invoice->notes,
-                'terms' => $invoice->terms,
-                'lines' => $invoice->lines->map(fn (InvoiceLine $line): array => [
-                    'description' => $line->description,
-                    'quantity' => (string) $line->quantity,
-                    'unit_price_centavos' => $line->unit_price_centavos,
-                    'account_id' => $line->account_id,
-                    'tax_rate_id' => $line->tax_rate_id,
-                ])->values(),
-            ],
+            'invoice' => $this->editable($invoice),
             ...$this->formOptions($invoice->type),
         ]);
+    }
+
+    public function reissue(Invoice $invoice, InvoiceReissueRules $rules): Response
+    {
+        Gate::authorize('reissue', $invoice);
+        Gate::authorize('create', Invoice::class);
+        Gate::authorize('void', $invoice);
+        abort_if(($reason = $rules->refusal($invoice)) !== null, 403, $reason ?? 'This invoice cannot be replaced.');
+
+        $invoice->load(['lines', 'journalEntry']);
+
+        return Inertia::render('admin/accounting/invoices/reissue', [
+            'invoice' => $this->editable($invoice),
+            'defaultReversalDate' => max(CarbonImmutable::today('Asia/Manila')->toDateString(), $invoice->issue_date->toDateString(), $invoice->journalEntry?->date->toDateString() ?? $invoice->issue_date->toDateString()),
+            ...$this->formOptions(Invoice::TYPE_SALES),
+        ]);
+    }
+
+    public function storeReissue(ReissueInvoiceRequest $request, Invoice $invoice, VoidAndReissueInvoice $action): RedirectResponse
+    {
+        try {
+            $replacement = $action->execute($invoice, $request->validated(), (int) auth()->id());
+        } catch (ClosedAccountingPeriodException|DomainException|RuntimeException $e) {
+            throw ValidationException::withMessages(['reissue' => $e->getMessage()]);
+        }
+
+        return redirect()->route('admin.invoices.show', $replacement)
+            ->with('success', "{$invoice->number} voided. Replacement {$replacement->number} saved as a draft. Review and approve it before sending.");
     }
 
     public function update(
@@ -250,6 +290,7 @@ final class InvoiceController extends Controller
         Invoice $invoice,
         InvoiceHeaderAttributes $header,
         InvoiceLineWriter $lines,
+        InvoiceAttachments $attachments,
     ): RedirectResponse {
         Gate::authorize('update', $invoice);
         $this->assertMutable($invoice);
@@ -257,10 +298,14 @@ final class InvoiceController extends Controller
         /** @var array<string, mixed> $data */
         $data = $request->validated();
 
-        DB::transaction(function () use ($invoice, $data, $header, $lines): void {
+        DB::transaction(function () use ($invoice, $data, $header, $lines, $attachments, $request): void {
+            OrganisationCurrency::lock($invoice->school_id);
+            $invoice = Invoice::query()->where('school_id', $invoice->school_id)->lockForUpdate()->findOrFail($invoice->id);
+            $this->assertMutable($invoice);
             $invoice->update($header->fromValidated($data));
 
             $lines->replace($invoice, (array) $data['lines']);
+            $attachments->store($invoice, $request->file('attachments', []), (int) auth()->id());
         });
 
         return redirect()
@@ -272,10 +317,17 @@ final class InvoiceController extends Controller
     {
         Gate::authorize('delete', $invoice);
         $this->assertMutable($invoice);
+        abort_if($invoice->replaces_invoice_id !== null, 403, 'A replacement draft must stay linked to the original invoice. Edit it instead.');
 
         $type = $invoice->type;
 
-        DB::transaction(fn () => $invoice->delete());
+        DB::transaction(function () use ($invoice): void {
+            OrganisationCurrency::lock($invoice->school_id);
+            $invoice = Invoice::query()->where('school_id', $invoice->school_id)->lockForUpdate()->findOrFail($invoice->id);
+            $this->assertMutable($invoice);
+            abort_if($invoice->replaces_invoice_id !== null, 403, 'A replacement draft must stay linked to the original invoice. Edit it instead.');
+            $invoice->delete();
+        });
 
         return redirect()
             ->route('admin.invoices.index', ['type' => $type])
@@ -372,30 +424,24 @@ final class InvoiceController extends Controller
      * again, so pressing this on an already-sent invoice re-sends it. That is
      * the case this exists for: "they never got it", or it went to a typo.
      */
-    public function send(Request $request, Invoice $invoice, SendInvoiceEmail $mailer): RedirectResponse
+    public function send(SendInvoiceRequest $request, Invoice $invoice, SendInvoiceEmail $mailer): RedirectResponse
     {
         Gate::authorize('send', $invoice);
 
-        /** @var array{email?: ?string} $validated */
-        $validated = $request->validate([
-            'email' => ['nullable', 'email', 'max:160'],
-        ]);
+        /** @var array{email?: ?string, intent?: string} $validated */
+        $validated = $request->validated();
 
         $contact = $invoice->contact;
         $typed = trim((string) ($validated['email'] ?? ''));
         $recipient = $typed !== '' ? $typed : $contact?->email;
 
-        // A refusal goes back as an error on `email` when typing an address
-        // would fix it, and as a flash when nothing the operator can type
-        // would. The difference is not cosmetic: a validation error keeps the
-        // send dialog open with the message under the box being complained
-        // about, while a flash closes it — which is right for "this document
-        // cannot be sent at all" and wrong for "that address is no good".
+        // Validation errors keep the recipient dialog open so a refusal is
+        // visible without implying that an email was requested successfully.
         if ($contact === null) {
-            return back()->with('error', sprintf(
+            throw ValidationException::withMessages(['send' => sprintf(
                 '%s has no payer on record, so there is nobody to send it to.',
                 $invoice->number ?? 'This invoice',
-            ));
+            )]);
         }
 
         if ($recipient === null || $recipient === '') {
@@ -410,9 +456,15 @@ final class InvoiceController extends Controller
         }
 
         try {
-            $message = $mailer->execute($invoice, $recipient);
+            $message = $mailer->execute($invoice, $recipient, ($validated['intent'] ?? null) === 'initial');
         } catch (DomainException $e) {
-            return back()->with('error', $e->getMessage());
+            throw ValidationException::withMessages(['send' => $e->getMessage()]);
+        } catch (Throwable $e) {
+            report($e);
+
+            throw ValidationException::withMessages([
+                'send' => 'The email service did not confirm the send request. Close this dialog, refresh the page, and use Resend invoice if needed.',
+            ]);
         }
 
         return back()->with('success', $message);
@@ -481,6 +533,7 @@ final class InvoiceController extends Controller
     {
         return [
             'id' => $invoice->id,
+            'currency' => $invoice->currency,
             'type' => $invoice->type,
             'number' => $invoice->number,
             // So an officer reviewing forty drafts on a Monday morning can
@@ -493,6 +546,7 @@ final class InvoiceController extends Controller
             'status' => $invoice->status,
             'total_centavos' => $invoice->total_centavos,
             'amount_paid_centavos' => $invoice->amount_paid_centavos,
+            'amount_credited_centavos' => $invoice->amount_credited_centavos ?? 0,
             'balance_due_centavos' => $invoice->balanceDue()->centavos(),
             // Per-row permissions so the list offers exactly the actions
             // that are legal for each document.
@@ -503,7 +557,7 @@ final class InvoiceController extends Controller
             // Delete on issued documents.
             'can' => [
                 'update' => $invoice->isMutable() && Gate::allows('update', $invoice),
-                'delete' => $invoice->isMutable() && Gate::allows('delete', $invoice),
+                'delete' => $invoice->isMutable() && $invoice->replaces_invoice_id === null && Gate::allows('delete', $invoice),
                 'approve' => $invoice->isApprovable() && Gate::allows('approve', $invoice),
                 'void' => $invoice->isVoidable() && Gate::allows('void', $invoice),
             ],
@@ -517,6 +571,7 @@ final class InvoiceController extends Controller
     {
         return [
             ...$this->summarise($invoice),
+            'currency_display' => app(InvoicePdf::class)->metadata($invoice)['currency_display'] ?? 'code',
             'is_vat_inclusive' => $invoice->is_vat_inclusive,
             'vatable_sales_centavos' => $invoice->vatable_sales_centavos,
             'vat_exempt_sales_centavos' => $invoice->vat_exempt_sales_centavos,
@@ -533,6 +588,19 @@ final class InvoiceController extends Controller
             'pay_url' => $this->payUrl($invoice),
             'voided_at' => $invoice->voided_at?->toIso8601String(),
             'void_reason' => $invoice->void_reason,
+            'reissue_reason' => $invoice->reissue_reason,
+            'attachments' => app(InvoiceAttachments::class)->items($invoice),
+            'attachment_limits' => InvoiceAttachments::limits(),
+            'reissue_source' => $invoice->replacesInvoice === null ? null : [
+                'id' => $invoice->replacesInvoice->id,
+                'number' => $invoice->replacesInvoice->number,
+                'status' => $invoice->replacesInvoice->status,
+            ],
+            'reissue_replacement' => $invoice->replacementInvoice === null ? null : [
+                'id' => $invoice->replacementInvoice->id,
+                'number' => $invoice->replacementInvoice->number,
+                'status' => $invoice->replacementInvoice->status,
+            ],
             'contact' => $invoice->contact === null ? null : [
                 'id' => $invoice->contact->id,
                 'name' => $invoice->contact->name,
@@ -558,6 +626,7 @@ final class InvoiceController extends Controller
                 'line_net_centavos' => $line->line_net_centavos,
                 'line_tax_centavos' => $line->line_tax_centavos,
             ])->values(),
+            'credit_notes' => CreditNote::query()->where(fn ($query) => $query->where('source_invoice_id', $invoice->id)->orWhereHas('allocations', fn ($query) => $query->where('invoice_id', $invoice->id)))->latest('id')->limit(100)->get()->map(fn (CreditNote $note): array => ['id' => $note->id, 'number' => $note->number, 'status' => $note->status, 'issue_date' => $note->issue_date->toDateString(), 'total_centavos' => $note->total_centavos]),
             'payments' => $invoice->allocations
                 ->filter(fn (PaymentAllocation $allocation): bool => $allocation->payment?->isPosted() === true)
                 ->map(fn (PaymentAllocation $allocation): array => [
@@ -570,9 +639,41 @@ final class InvoiceController extends Controller
                 ->values(),
             'can' => [
                 ...$this->summarise($invoice)['can'],
+                'create_credit_note' => app(CreditNoteView::class)->canCreateFor($invoice),
                 'print' => Gate::allows('print', $invoice),
-                'send' => Gate::allows('send', $invoice),
+                'send' => $invoice->isSales() && $invoice->isIssued() && Gate::allows('send', $invoice),
+                'upload_attachments' => $invoice->isPurchase() && ! $invoice->isVoided() && Gate::allows('create', [InvoiceAttachment::class, $invoice]),
+                'reissue' => Gate::allows('reissue', $invoice) && Gate::allows('create', Invoice::class) && Gate::allows('void', $invoice)
+                    && app(InvoiceReissueRules::class)->refusal($invoice) === null,
             ],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function editable(Invoice $invoice): array
+    {
+        return [
+            'attachments' => app(InvoiceAttachments::class)->items($invoice),
+            'attachment_limits' => InvoiceAttachments::limits(),
+            'can' => ['upload_attachments' => $invoice->isPurchase() && ! $invoice->isVoided() && Gate::allows('create', [InvoiceAttachment::class, $invoice])],
+            'id' => $invoice->id,
+            'number' => $invoice->number,
+            'type' => $invoice->type,
+            'contact_id' => $invoice->contact_id,
+            'lms_student_id' => $invoice->lms_student_id,
+            'reference' => $invoice->reference,
+            'issue_date' => $invoice->issue_date->toDateString(),
+            'due_date' => $invoice->due_date?->toDateString(),
+            'is_vat_inclusive' => $invoice->is_vat_inclusive,
+            'notes' => $invoice->notes,
+            'terms' => $invoice->terms,
+            'lines' => $invoice->lines->map(fn (InvoiceLine $line): array => [
+                'description' => $line->description,
+                'quantity' => (string) $line->quantity,
+                'unit_price_centavos' => $line->unit_price_centavos,
+                'account_id' => $line->account_id,
+                'tax_rate_id' => $line->tax_rate_id,
+            ])->values(),
         ];
     }
 
@@ -618,6 +719,7 @@ final class InvoiceController extends Controller
         $isSales = $type === Invoice::TYPE_SALES;
 
         return [
+            'attachment_limits' => InvoiceAttachments::limits(),
             'contactOptions' => Contact::query()
                 ->active()
                 ->when($isSales, fn ($q) => $q->where('is_customer', true))

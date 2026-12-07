@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -142,7 +143,7 @@ export default function PayrollPreview() {
         <>
             <Head title="Payroll preview" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="PAYROLL"
                     title="Preview"
@@ -330,7 +331,7 @@ export default function PayrollPreview() {
                         result is gone.
                     </p>
                 )}
-            </div>
+            </PageContainer>
         </>
     );
 }

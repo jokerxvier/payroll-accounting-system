@@ -1,3 +1,4 @@
+import type { CurrencyCode, CurrencyDisplay } from '@/types/currency';
 /**
  * Shape of a row from `pas_statutory_contributions`. Mirrors the controller's
  * `Inertia::render` payload (the model is sent as-is via `toArray()`, so dates
@@ -52,6 +53,8 @@ export type StatutoryContributionAlgorithm =
 export type StatutoryContributionAppliesTo = 'gross_pay' | 'taxable_income';
 
 export interface StatutoryContributionRow {
+    currency?: CurrencyCode;
+    currency_display?: CurrencyDisplay;
     id: number;
     contribution_code: StatutoryContributionCode;
     label: string;

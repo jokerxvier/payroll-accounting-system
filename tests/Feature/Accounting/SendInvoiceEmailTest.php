@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\Accounting\CreateInvoiceDraft;
 use App\Actions\Accounting\SendInvoiceEmail;
+use App\Actions\Accounting\VoidInvoice;
 use App\Mail\InvoiceIssuedMail;
 use App\Models\Pas\AccountingPeriod;
 use App\Models\Pas\ChartOfAccount;
@@ -18,6 +19,8 @@ use Database\Seeders\AccountingCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Mail\Markdown;
+use Illuminate\Mail\PendingMail;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Multitenancy\Models\Tenant;
@@ -339,6 +342,54 @@ it('refuses an address longer than the column holds', function () {
 
 /* ── Sending again ───────────────────────────────────────────────────── */
 
+it('deduplicates initial requests even when both callers provide an email', function () {
+    $invoice = approvedByHand();
+    $this->actingAs(invoiceApprover());
+
+    $this->post(route('admin.invoices.send', $invoice), ['email' => 'family@example.test', 'intent' => 'initial'])
+        ->assertSessionHasNoErrors();
+    $this->post(route('admin.invoices.send', $invoice), ['email' => 'second@example.test', 'intent' => 'initial'])
+        ->assertSessionHasErrors('send');
+
+    Mail::assertQueuedCount(1);
+    expect($invoice->refresh()->sent_to)->toBe('family@example.test');
+});
+
+it('allows an explicit resend after an initial email request', function () {
+    $invoice = approvedByHand();
+    $this->actingAs(invoiceApprover());
+    $this->post(route('admin.invoices.send', $invoice), ['email' => 'family@example.test', 'intent' => 'initial']);
+    $this->post(route('admin.invoices.send', $invoice), ['email' => 'second@example.test', 'intent' => 'resend'])
+        ->assertSessionHasNoErrors();
+
+    Mail::assertQueuedCount(2);
+    expect($invoice->refresh()->sent_to)->toBe('second@example.test');
+});
+
+it('returns a recoverable error when mail handoff fails and preserves the issued invoice', function () {
+    $invoice = approvedByHand();
+    $original = $invoice->only(['total_centavos', 'amount_paid_centavos', 'journal_entry_id', 'approved_at']);
+    $pending = Mockery::mock(PendingMail::class);
+    $pending->shouldReceive('queue')->once()->andThrow(new RuntimeException('Mail service unavailable'));
+    Mail::shouldReceive('to')->once()->with('family@example.test')->andReturn($pending);
+
+    $this->actingAs(invoiceApprover())
+        ->post(route('admin.invoices.send', $invoice), ['email' => 'family@example.test', 'intent' => 'initial'])
+        ->assertSessionHasErrors('send')->assertSessionMissing('success');
+
+    expect($invoice->refresh()->only(array_keys($original)))->toEqual($original)
+        ->and($invoice->sent_at)->not->toBeNull();
+});
+
+it('does not let a platform administrator email a draft or supplier bill', function () {
+    $actor = invoiceApprover();
+    $actor->syncRoles(['platform-admin']);
+    foreach ([handMadeDraft(), Invoice::factory()->purchase()->create(['status' => 'approved'])] as $invoice) {
+        $this->actingAs($actor)->post(route('admin.invoices.send', $invoice), ['intent' => 'initial'])->assertForbidden();
+    }
+    Mail::assertNothingQueued();
+});
+
 it('re-sends when a person asks, unlike a queue retry', function () {
     // The already-sent guard exists so a retried approval cannot mail the same
     // document twice. It was never meant to answer "they say it never
@@ -369,6 +420,53 @@ it('does not walk a partially paid invoice back to sent', function () {
         ->and($invoice->sent_at)->not->toBeNull();
     Mail::assertQueuedCount(1);
 });
+
+it('refuses a stale invoice send after the invoice was voided', function (): void {
+    $stale = approvedByHand();
+    app(VoidInvoice::class)->execute($stale->fresh(), invoiceApprover()->id, 'Wrong customer');
+    $voided = $stale->fresh()->getAttributes();
+
+    expect(fn () => app(SendInvoiceEmail::class)->execute($stale))
+        ->toThrow(DomainException::class)
+        ->and($stale->fresh()->getAttributes())->toBe($voided);
+    Mail::assertNothingQueued();
+});
+
+it('preserves a newer payment status when sending a stale invoice', function (string $status): void {
+    $stale = approvedByHand();
+    DB::table('pas_invoices')->where('id', $stale->id)->update([
+        'status' => $status, 'amount_paid_centavos' => $status === Invoice::STATUS_PAID ? 500_000 : 100_000,
+    ]);
+
+    app(SendInvoiceEmail::class)->execute($stale);
+
+    expect($stale->fresh()->status)->toBe($status);
+    Mail::assertQueuedCount(1);
+})->with([Invoice::STATUS_PARTIALLY_PAID, Invoice::STATUS_PAID]);
+
+it('deduplicates an invoice send made with a stale unsent model', function (): void {
+    $invoice = approvedByHand();
+    $stale = clone $invoice;
+    app(SendInvoiceEmail::class)->execute($invoice);
+
+    expect(app(SendInvoiceEmail::class)->execute($stale))->toContain('already sent');
+    Mail::assertQueuedCount(1);
+});
+
+it('requires the invoice organisation before preparing any send', function (bool $missingTenant): void {
+    $invoice = approvedByHand();
+    $original = $invoice->getAttributes();
+    if ($missingTenant) {
+        School::forgetCurrent();
+    } else {
+        School::factory()->create()->makeCurrent();
+    }
+
+    expect(fn () => app(SendInvoiceEmail::class)->execute($invoice))
+        ->toThrow(DomainException::class, 'selected organisation')
+        ->and(Invoice::withoutGlobalScopes()->findOrFail($invoice->id)->getAttributes())->toBe($original);
+    Mail::assertNothingQueued();
+})->with([true, false]);
 
 /* ── What cannot be sent ─────────────────────────────────────────────── */
 

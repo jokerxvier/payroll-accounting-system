@@ -1,64 +1,58 @@
-/**
- * Peso figures as plain strings.
- *
- * `<Money>` renders JSX, which covers every figure in a table or a card but
- * not the two places a chart needs one: an axis tick and a tooltip, where
- * recharts wants a string back from a callback. Before this, the only other
- * formatter in the app was a private `formatCurrency` inside
- * `pages/admin/reports/payroll-summary.tsx` — a second copy of the same
- * `Intl` call, which is how two screens end up disagreeing about what a peso
- * looks like.
- *
- * `<Money>` now renders through `formatMoney()`, so there is one definition.
- *
- * Every function here takes **pesos**, not centavos, matching `<Money>`'s
- * `amount` prop. Callers divide at the boundary: figures cross the wire as
- * integer centavos and become pesos exactly once, where they are displayed.
- */
+import type { CurrencyDisplay } from '@/types/currency';
 
-/**
- * The full figure, two decimal places — `₱1,234,567.89`.
- *
- * Always the absolute value; a caller that wants a sign renders it, as
- * `<Money signed>` does with a real minus (U+2212) rather than a hyphen.
- */
-export function formatMoney(
-    pesos: number,
-    options: { showSymbol?: boolean; currency?: string } = {},
-): string {
-    const { showSymbol = true, currency = 'PHP' } = options;
-
-    return new Intl.NumberFormat('en-PH', {
-        style: showSymbol ? 'currency' : 'decimal',
-        currency,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    }).format(Math.abs(pesos));
+export interface MoneyFormatOptions {
+    showSymbol?: boolean;
+    currency?: string;
+    display?: CurrencyDisplay;
 }
 
-/**
- * Shortened for an axis — `₱1.2M`, `₱450K`, `₱900`.
- *
- * A y-axis labelled ₱1,250,000.00 four times over is mostly punctuation, and
- * the tick column grows wide enough to squeeze the plot. Tooltips still show
- * the full figure, so the exact number is one hover away.
- *
- * One decimal place, and only when it says something: 1.2M earns its decimal,
- * 1.0M does not.
- */
-export function formatMoneyCompact(pesos: number): string {
-    const magnitude = Math.abs(pesos);
-    const sign = pesos < 0 ? '−' : '';
+/** Amounts use major units; callers convert integer minor units once. */
+export function formatMoney(
+    amount: number,
+    options: MoneyFormatOptions = {},
+): string {
+    const { currency = 'PHP', display = 'symbol', showSymbol } = options;
+    const hidden = showSymbol === false || display === 'hidden';
 
-    if (magnitude >= 1_000_000) {
-        return `${sign}₱${trimZero(magnitude / 1_000_000)}M`;
+    return new Intl.NumberFormat('en-PH', {
+        style: hidden ? 'decimal' : 'currency',
+        currency,
+        currencyDisplay: display === 'code' ? 'code' : 'symbol',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(Math.abs(amount));
+}
+
+/** Compact chart labels use the same currency settings as full amounts. */
+export function formatMoneyCompact(
+    amount: number,
+    options: MoneyFormatOptions = {},
+): string {
+    const magnitude = Math.abs(amount);
+    const sign = amount < 0 ? '−' : '';
+    const abbreviated =
+        magnitude >= 1_000_000
+            ? `${trimZero(magnitude / 1_000_000)}M`
+            : magnitude >= 1_000
+              ? `${trimZero(magnitude / 1_000)}K`
+              : String(Math.round(magnitude));
+    const { currency = 'PHP', display = 'symbol', showSymbol } = options;
+
+    if (showSymbol === false || display === 'hidden') {
+        return `${sign}${abbreviated}`;
     }
 
-    if (magnitude >= 1_000) {
-        return `${sign}₱${trimZero(magnitude / 1_000)}K`;
-    }
+    const parts = new Intl.NumberFormat('en-PH', {
+        style: 'currency',
+        currency,
+        currencyDisplay: display === 'code' ? 'code' : 'symbol',
+        maximumFractionDigits: 0,
+    }).formatToParts(0);
+    const prefix =
+        parts.find((part) => part.type === 'currency')?.value ?? currency;
+    const separator = /^[A-Z]/.test(prefix) ? ' ' : '';
 
-    return `${sign}₱${Math.round(magnitude)}`;
+    return `${sign}${prefix}${separator}${abbreviated}`;
 }
 
 function trimZero(value: number): string {

@@ -36,6 +36,6 @@ final class InvoicePrintController extends Controller
     {
         Gate::authorize('print', $invoice);
 
-        return $this->pdf->make($invoice)->stream($this->pdf->filename($invoice));
+        return $this->pdf->download($invoice);
     }
 }

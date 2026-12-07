@@ -6,18 +6,9 @@ namespace App\Observers;
 
 use App\Models\Pas\PayPeriod;
 use App\Models\Pas\PayrollRun;
+use DomainException;
 
-/**
- * Keeps a pay period's status in lockstep with its payroll lifecycle, and
- * makes a run's destruction fully auditable.
- *
- * Posting a run is the point of no return for the money, so it CLOSES the
- * period — it drops out of the "Generate payroll" picker and reads as
- * finished on the pay-periods list. Deleting that posted run (the DEMO
- * hard-delete) REOPENS the period. Voiding needs no handling: a posted run
- * can never be voided (posted is terminal), and non-posted runs never
- * closed the period in the first place.
- */
+/** Keeps posted periods closed and audits deletion of editable payroll. */
 final class PayrollRunObserver
 {
     public function updated(PayrollRun $run): void
@@ -50,18 +41,14 @@ final class PayrollRunObserver
      */
     public function deleting(PayrollRun $run): void
     {
+        if (! $run->isDeletable()) {
+            throw new DomainException('Protected payroll runs cannot be deleted.');
+        }
         $run->payslips()->chunkById(500, function ($payslips): void {
             foreach ($payslips as $payslip) {
                 $payslip->delete();
             }
         });
-    }
-
-    public function deleted(PayrollRun $run): void
-    {
-        if ($run->status === PayrollRun::STATUS_POSTED) {
-            $this->setPeriodStatus($run->pay_period_id, PayPeriod::STATUS_OPEN);
-        }
     }
 
     /**

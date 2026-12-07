@@ -46,6 +46,7 @@ it('submit refuses to advance from a non-computed status', function () {
 
 it('approve advances pending_approval → approved and stamps the actor', function () {
     $user = User::factory()->create();
+    $user->assignRole('super-admin');
     $run = PayrollRun::factory()->create(['status' => PayrollRun::STATUS_PENDING_APPROVAL]);
 
     $result = app(ApprovePayrollRunAction::class)->execute($run, $user->id);
@@ -76,18 +77,17 @@ it('post advances approved → posted and stamps the actor', function () {
         ->and($result->isLocked())->toBeTrue();
 });
 
-it('post advances computed → posted directly when approval is bypassed (DEMO)', function () {
+it('post refuses a computed run until it has been approved', function () {
     $user = User::factory()->create();
     $run = PayrollRun::factory()->computed()->create();
 
-    $result = app(PostPayrollRunAction::class)->execute($run, $user->id);
-
-    expect($result->status)->toBe(PayrollRun::STATUS_POSTED)
-        ->and($result->posted_at)->not->toBeNull()
-        ->and($result->posted_by_user_id)->toBe($user->id);
+    expect(fn () => app(PostPayrollRunAction::class)->execute($run, $user->id))
+        ->toThrow(DomainException::class);
+    expect($run->fresh()->status)->toBe(PayrollRun::STATUS_COMPUTED)
+        ->and($run->fresh()->posted_at)->toBeNull();
 });
 
-it('post refuses from a status that is neither computed nor approved', function () {
+it('post refuses from an unapproved status', function () {
     $user = User::factory()->create();
     $run = PayrollRun::factory()->create(['status' => PayrollRun::STATUS_DRAFT]);
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Accounting\Reports;
 
 use App\Models\Pas\Contact;
+use App\Models\Pas\CreditNote;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\Payment;
 use App\Services\Accounting\InvoiceBalanceService;
@@ -70,6 +71,8 @@ final class ReceivablesService
             asOf: $asOf,
             invoicedCentavos: $this->invoicedBetween($from, $to),
             collectedCentavos: $this->collectedBetween($from, $to),
+            creditedCentavos: $this->creditsBetween($from, $to),
+            availableCreditCentavos: $this->availableCreditCentavos(),
             outstandingCentavos: $this->sumRemaining($outstanding),
             overdueCentavos: $this->sumRemaining(
                 $outstanding->filter(
@@ -81,6 +84,21 @@ final class ReceivablesService
             monthly: $this->monthly($from, $to),
             topOutstanding: $this->topOutstanding($outstanding, $asOf),
         );
+    }
+
+    private function creditsBetween(CarbonImmutable $from, CarbonImmutable $to): int
+    {
+        $issued = CreditNote::query()->whereIn('status', ['approved', 'voided'])->whereBetween('issue_date', [$from->toDateString(), $to->toDateString()])->sum('total_centavos');
+        $reversed = CreditNote::query()->where('status', 'voided')->whereBetween('void_date', [$from->toDateString(), $to->toDateString()])->sum('total_centavos');
+
+        return (int) $issued - (int) $reversed;
+    }
+
+    private function availableCreditCentavos(): int
+    {
+        $notes = CreditNote::query()->where('status', 'approved')->withSum(['allocations as active_allocated' => fn ($query) => $query->whereNull('reversal_date')], 'amount_centavos')->get();
+
+        return (int) $notes->sum(fn (CreditNote $note): int => $note->total_centavos - (int) $note->getAttribute('active_allocated'));
     }
 
     /**
@@ -103,7 +121,7 @@ final class ReceivablesService
             ->orderBy('due_date')
             ->get([
                 'id', 'contact_id', 'student_name', 'number',
-                'issue_date', 'due_date', 'total_centavos', 'amount_paid_centavos',
+                'issue_date', 'due_date', 'total_centavos', 'amount_paid_centavos', 'amount_credited_centavos',
             ]);
     }
 
@@ -111,7 +129,7 @@ final class ReceivablesService
     private function sumRemaining($invoices): int
     {
         return (int) $invoices->sum(
-            fn (Invoice $invoice): int => $invoice->total_centavos - $invoice->amount_paid_centavos,
+            fn (Invoice $invoice): int => $invoice->total_centavos - $invoice->amount_paid_centavos - ($invoice->amount_credited_centavos ?? 0),
         );
     }
 
@@ -176,7 +194,7 @@ final class ReceivablesService
 
         foreach ($outstanding as $invoice) {
             $days = $this->daysOverdue($invoice, $asOf);
-            $remaining = $invoice->total_centavos - $invoice->amount_paid_centavos;
+            $remaining = $invoice->total_centavos - $invoice->amount_paid_centavos - ($invoice->amount_credited_centavos ?? 0);
 
             foreach (self::BUCKETS as $bucket) {
                 $atOrAfter = $bucket['from'] === null || $days >= $bucket['from'];
@@ -215,7 +233,7 @@ final class ReceivablesService
         $invoices = Invoice::query()
             ->issued()
             ->ofType(Invoice::TYPE_SALES)
-            ->get(['id', 'due_date', 'total_centavos', 'amount_paid_centavos']);
+            ->get(['id', 'due_date', 'total_centavos', 'amount_paid_centavos', 'amount_credited_centavos']);
 
         $slices = [
             'paid' => ['label' => 'Paid', 'count' => 0, 'centavos' => 0],
@@ -225,7 +243,7 @@ final class ReceivablesService
         ];
 
         foreach ($invoices as $invoice) {
-            $paid = $invoice->amount_paid_centavos;
+            $paid = $invoice->amount_paid_centavos + ($invoice->amount_credited_centavos ?? 0);
             $total = $invoice->total_centavos;
 
             $key = match (true) {
@@ -329,7 +347,7 @@ final class ReceivablesService
      * `resolveStudent()`, which is one cross-database query per row.
      *
      * @param  Collection<int, Invoice>  $outstanding
-     * @return list<array{contact_id: int, contact_name: string, students: list<string>, invoiced_centavos: int, paid_centavos: int, outstanding_centavos: int, oldest_due_date: string|null, days_overdue: int, status: string}>
+     * @return list<array{contact_id: int, contact_name: string, students: list<string>, invoiced_centavos: int, paid_centavos: int, credited_centavos: int, outstanding_centavos: int, oldest_due_date: string|null, days_overdue: int, status: string}>
      */
     private function topOutstanding($outstanding, CarbonImmutable $asOf): array
     {
@@ -358,12 +376,13 @@ final class ReceivablesService
      * One payer's line: what they owe, since when, and how late.
      *
      * @param  list<Invoice>  $invoices
-     * @return array{contact_id: int, contact_name: string, students: list<string>, invoiced_centavos: int, paid_centavos: int, outstanding_centavos: int, oldest_due_date: string|null, days_overdue: int, status: string}
+     * @return array{contact_id: int, contact_name: string, students: list<string>, invoiced_centavos: int, paid_centavos: int, credited_centavos: int, outstanding_centavos: int, oldest_due_date: string|null, days_overdue: int, status: string}
      */
     private function outstandingRow(int $contactId, array $invoices, CarbonImmutable $asOf): array
     {
         $invoiced = 0;
         $paid = 0;
+        $credited = 0;
         $daysOverdue = 0;
         $oldestDue = null;
         /** @var list<string> $students */
@@ -372,6 +391,7 @@ final class ReceivablesService
         foreach ($invoices as $invoice) {
             $invoiced += $invoice->total_centavos;
             $paid += $invoice->amount_paid_centavos;
+            $credited += $invoice->amount_credited_centavos ?? 0;
             $daysOverdue = max($daysOverdue, $this->daysOverdue($invoice, $asOf));
 
             $student = $invoice->student_name;
@@ -395,7 +415,8 @@ final class ReceivablesService
             'students' => $students,
             'invoiced_centavos' => $invoiced,
             'paid_centavos' => $paid,
-            'outstanding_centavos' => $invoiced - $paid,
+            'credited_centavos' => $credited,
+            'outstanding_centavos' => $invoiced - $paid - $credited,
             'oldest_due_date' => $oldestDue,
             'days_overdue' => $daysOverdue,
             // Overdue outranks part-paid: a payer who has paid something but is

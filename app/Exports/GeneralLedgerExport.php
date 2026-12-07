@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace App\Exports;
 
 use App\Services\Accounting\Reports\AccountLedger;
+use App\Support\Centavos;
+use App\Support\CurrencyFormatter;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithProperties;
+use Maatwebsite\Excel\Concerns\WithTitle;
 
 /**
  * Phase 5 Slice 8a — one account's General Ledger as xlsx or csv.
@@ -16,7 +20,7 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
  * forward, so the file reconciles on its own without the reader having to
  * fetch the prior period to find where the running balance started.
  */
-final class GeneralLedgerExport implements FromCollection, WithHeadings
+final class GeneralLedgerExport implements FromCollection, WithHeadings, WithProperties, WithTitle
 {
     public function __construct(private readonly AccountLedger $ledger) {}
 
@@ -29,9 +33,9 @@ final class GeneralLedgerExport implements FromCollection, WithHeadings
             'Reference',
             'Description',
             'Contra accounts',
-            'Debit',
-            'Credit',
-            'Balance',
+            'Debit ('.CurrencyFormatter::code().')',
+            'Credit ('.CurrencyFormatter::code().')',
+            'Balance ('.CurrencyFormatter::code().')',
         ];
     }
 
@@ -78,6 +82,17 @@ final class GeneralLedgerExport implements FromCollection, WithHeadings
 
     private static function pesos(int $centavos): string
     {
-        return number_format($centavos / 100, 2, '.', '');
+        return Centavos::decimal($centavos);
+    }
+
+    /** @return array<string, string> */
+    public function properties(): array
+    {
+        return ['description' => 'Currency: '.CurrencyFormatter::code().'. Amounts are in major currency units.'];
+    }
+
+    public function title(): string
+    {
+        return 'Amounts ('.CurrencyFormatter::code().')';
     }
 }

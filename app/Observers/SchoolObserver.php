@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Models\Pas\School;
+use App\Services\OrganisationCurrency;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -94,17 +95,25 @@ final class SchoolObserver
         $sourceId = (int) $defaultSchool->getKey();
         $targetId = (int) $school->getKey();
 
-        DB::transaction(function () use ($sourceId, $targetId): void {
+        DB::transaction(function () use ($sourceId, $targetId, $school, $defaultSchool): void {
             $now = now();
 
             foreach (self::FLAT_CATALOG_TABLES as $table) {
+                if ($table === 'pas_allowances' && $school->base_currency !== $defaultSchool->base_currency) {
+                    continue;
+                }
                 $this->cloneFlatCatalog($table, $sourceId, $targetId, $now);
             }
 
             // Order matters: tax rates FK to the chart of accounts, so the
             // accounts must exist (and their new ids be known) first.
             $this->cloneChartOfAccounts($sourceId, $targetId, $now);
-            $this->cloneTaxRates($sourceId, $targetId, $now);
+            if ($school->base_currency === $defaultSchool->base_currency) {
+                $this->cloneTaxRates($sourceId, $targetId, $now);
+            }
+            if (app(OrganisationCurrency::class)->hasMonetaryData($school)) {
+                $school->forceFill(['currency_locked_at' => $now])->saveQuietly();
+            }
         });
     }
 

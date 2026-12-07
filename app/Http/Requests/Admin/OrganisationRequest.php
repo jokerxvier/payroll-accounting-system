@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Admin;
 
+use App\Services\CurrencyService;
 use App\Services\SchoolLogo;
+use App\Support\CurrencyFormatter;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * A school editing its own letterhead.
@@ -35,12 +38,30 @@ final class OrganisationRequest extends FormRequest
         return $this->user()?->hasAnyRole(['platform-admin', 'super-admin']) ?? false;
     }
 
-    /**
-     * @return array<string, array<int, mixed>>
-     */
+    protected function prepareForValidation(): void
+    {
+        if ($this->boolean('update_contributions')) {
+            $this->merge([
+                'disabled_contribution_codes' => $this->input('disabled_contribution_codes', []),
+                'employer_paid_contribution_codes' => $this->input('employer_paid_contribution_codes', []),
+            ]);
+        }
+    }
+
+    /** @return array<string, array<int, mixed>> */
     public function rules(): array
     {
         return [
+            'base_currency' => ['sometimes', 'required', Rule::in([
+                ...app(CurrencyService::class)->enabledCodes(), CurrencyFormatter::code(),
+            ])],
+            'currency_display' => ['sometimes', 'required', Rule::in(CurrencyFormatter::DISPLAYS)],
+            'disabled_contribution_codes' => ['sometimes', 'array'],
+            'disabled_contribution_codes.*' => ['string', 'distinct', 'max:100'],
+            'employer_paid_contribution_codes' => ['sometimes', 'array'],
+            'employer_paid_contribution_codes.*' => ['string', 'distinct', 'max:100'],
+            'contributions_effective_from' => ['sometimes', 'date_format:Y-m-d'],
+            'contributions_reason' => ['nullable', 'string', 'max:2000'],
             'registered_name' => ['nullable', 'string', 'max:255'],
             'tin' => ['nullable', 'string', 'max:32'],
             'business_address' => ['nullable', 'string', 'max:2000'],

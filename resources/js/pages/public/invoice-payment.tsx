@@ -2,9 +2,11 @@ import { Head, useForm } from '@inertiajs/react';
 import { CheckCircle2, Clock, Lock } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { Money } from '@/components/money';
+import { RecordCurrency } from '@/components/record-currency';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import type { CurrencyCode, CurrencyDisplay } from '@/types/currency';
 
 /**
  * The only page in this application a customer sees.
@@ -28,6 +30,8 @@ interface InvoiceLine {
 
 interface Props {
     invoice: {
+        currency?: CurrencyCode;
+        currency_display?: CurrencyDisplay;
         number: string | null;
         issue_date: string;
         due_date: string | null;
@@ -53,7 +57,18 @@ const PROVIDER_LABELS: Record<string, string> = {
     stripe: 'Card',
 };
 
-export default function InvoicePayment({
+export default function InvoicePayment(props: Props) {
+    return (
+        <RecordCurrency
+            currency={props.invoice.currency}
+            display={props.invoice.currency_display}
+        >
+            <InvoicePaymentContent {...props} />
+        </RecordCurrency>
+    );
+}
+
+function InvoicePaymentContent({
     invoice,
     school,
     methods,
@@ -125,6 +140,9 @@ export default function InvoicePayment({
                                 {invoice.issue_date}
                             </span>
                         </CardTitle>
+                        <p className="text-xs text-muted-foreground">
+                            Amounts in {invoice.currency ?? 'PHP'}
+                        </p>
                     </CardHeader>
                     <CardContent className="space-y-4">
                         {invoice.contact_name && (

@@ -7,6 +7,7 @@ namespace App\Http\Requests\Admin\Accounting;
 use App\Models\Pas\Contact;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\RecurringInvoice;
+use App\Services\Accounting\InvoiceAttachments;
 use App\Services\Accounting\InvoiceBillingRules;
 use App\Services\Accounting\InvoiceTotalsCalculator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,7 +30,7 @@ use Spatie\Multitenancy\Models\Tenant;
  * overwrite, and worse, it would imply the client's arithmetic is
  * authoritative.
  */
-final class InvoiceRequest extends FormRequest
+class InvoiceRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -42,12 +43,19 @@ final class InvoiceRequest extends FormRequest
     public function rules(): array
     {
         $tenantId = Tenant::current()?->getKey();
+        $invoice = $this->route('invoice');
+        $allowedTypes = $invoice instanceof Invoice && $invoice->replaces_invoice_id !== null
+            ? [Invoice::TYPE_SALES]
+            : ($invoice instanceof Invoice && $invoice->attachments()->exists() ? [Invoice::TYPE_PURCHASE] : Invoice::TYPES);
         $scoped = fn (string $table) => Rule::exists($table, 'id')->where(
             fn ($query) => $tenantId === null ? $query : $query->where('school_id', $tenantId),
         );
 
         return [
-            'type' => ['required', Rule::in(Invoice::TYPES)],
+            'type' => ['required', Rule::in($allowedTypes)],
+            ...InvoiceAttachments::rules(),
+            'attachments' => [...InvoiceAttachments::rules()['attachments'], Rule::prohibitedIf($this->input('type') !== Invoice::TYPE_PURCHASE
+                || ($invoice instanceof Invoice && ! $invoice->isPurchase()))],
             // Scoped: a document must never be raised against another
             // tenant's contact.
             'contact_id' => ['required', 'integer', $scoped('pas_contacts')],
@@ -89,6 +97,7 @@ final class InvoiceRequest extends FormRequest
             'repeat' => ['sometimes', 'boolean'],
             'recurrence' => ['nullable', 'array', 'required_if:repeat,true'],
             'recurrence.frequency' => ['required_with:recurrence', Rule::in(RecurringInvoice::FREQUENCIES)],
+            'recurrence.interval_months' => ['exclude_unless:recurrence.frequency,custom', 'required', 'integer', 'min:1', 'max:'.RecurringInvoice::MAX_INTERVAL_MONTHS],
             'recurrence.name' => ['nullable', 'string', 'max:120'],
             'recurrence.ends_on' => ['nullable', 'date', 'after_or_equal:issue_date'],
         ];

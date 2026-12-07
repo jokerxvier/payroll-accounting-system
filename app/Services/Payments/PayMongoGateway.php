@@ -44,6 +44,10 @@ final class PayMongoGateway implements PaymentGateway
         Money $amount,
         CheckoutUrls $urls,
     ): CheckoutSession {
+        if ($invoice->currency !== 'PHP' || $amount->currency() !== 'PHP' || $setting->school_id !== $invoice->school_id) {
+            throw new RuntimeException('Online checkout currently supports matching PHP invoices only. Record other currencies through manual payments.');
+        }
+
         $response = Http::withBasicAuth((string) $setting->secret_key, '')
             ->acceptJson()
             ->timeout(self::TIMEOUT_SECONDS)
@@ -154,6 +158,8 @@ final class PayMongoGateway implements PaymentGateway
         $invoiceId = data_get($metadata, 'invoice_id');
 
         return new GatewayEvent(
+            feeCurrency: is_string(data_get($resource, 'currency')) ? strtoupper(data_get($resource, 'currency')) : null,
+            currency: is_string(data_get($resource, 'currency')) ? strtoupper(data_get($resource, 'currency')) : null,
             eventId: $eventId,
             type: $type,
             invoiceId: is_numeric($invoiceId) ? (int) $invoiceId : null,

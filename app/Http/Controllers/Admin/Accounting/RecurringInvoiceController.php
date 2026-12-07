@@ -5,20 +5,17 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin\Accounting;
 
 use App\Actions\Accounting\StartInvoiceSchedule;
+use App\Actions\Accounting\UpdateRecurringInvoice;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Accounting\RecurringInvoiceRequest;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
-use App\Models\Pas\ContactStudent;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\RecurringInvoice;
 use App\Models\Pas\RecurringInvoiceLine;
 use App\Models\Pas\TaxRate;
-use App\Services\Accounting\RecurringInvoiceLineWriter;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -27,28 +24,23 @@ use Inertia\Response;
  * Standing instructions to bill the same payer on a cadence.
  *
  * A schedule is not a document — it produces them. So there is no approve, no
- * void, and no immutability: a schedule is edited freely, and editing it
- * changes only what it raises *next*. The invoices it has already produced are
+ * void, or document approval. Template edits affect future drafts; cadence
+ * and start dates are fixed once a billing period has been covered. The invoices it has already produced are
  * documents and are corrected the way documents are, by voiding them.
  *
  * Pausing exists because stopping billing is a routine act — a family leaves,
  * a term ends — and deleting the schedule would release every period it has
  * claimed, which would let the generator bill those months all over again.
  *
- * **There is no create here.** A schedule is set up while raising the first
- * invoice, on the invoice form, by {@see StartInvoiceSchedule}
- * — the payer, the student and the lines have been typed once by then, and
- * asking for them again was how the two records came to disagree. It also let
- * a schedule be started for a month the operator had already billed by hand.
+ * The dedicated create page is served by {@see InvoiceController::createRecurring()}.
+ * It saves the first invoice and its schedule together through the invoice
+ * store action and {@see StartInvoiceSchedule}, so payer, student and lines
+ * are entered once and the first billed period is claimed atomically.
  * This controller manages schedules that exist: list, edit, pause, delete.
  */
 final class RecurringInvoiceController extends Controller
 {
     private const PER_PAGE = 25;
-
-    public function __construct(
-        private readonly RecurringInvoiceLineWriter $lines,
-    ) {}
 
     public function index(Request $request): Response
     {
@@ -94,6 +86,8 @@ final class RecurringInvoiceController extends Controller
                 'notes' => $recurringInvoice->notes,
                 'terms' => $recurringInvoice->terms,
                 'frequency' => $recurringInvoice->frequency,
+                'interval_months' => $recurringInvoice->interval_months,
+                'cadence_locked' => $recurringInvoice->periods()->exists(),
                 'day_of_month' => $recurringInvoice->day_of_month,
                 'starts_on' => $recurringInvoice->starts_on->toDateString(),
                 'ends_on' => $recurringInvoice->ends_on?->toDateString(),
@@ -114,23 +108,14 @@ final class RecurringInvoiceController extends Controller
     public function update(
         RecurringInvoiceRequest $request,
         RecurringInvoice $recurringInvoice,
+        UpdateRecurringInvoice $update,
     ): RedirectResponse {
         Gate::authorize('update', $recurringInvoice);
 
         /** @var array<string, mixed> $data */
         $data = $request->validated();
 
-        DB::transaction(function () use ($recurringInvoice, $data): void {
-            // `next_run_on` is left alone on an edit. Recomputing it from the
-            // new start date would re-open periods the schedule has already
-            // billed, and the claims — not this column — are what stop that.
-            $attributes = $this->attributes($data);
-            unset($attributes['next_run_on']);
-
-            $recurringInvoice->update($attributes);
-
-            $this->lines->replace($recurringInvoice, (array) $data['lines']);
-        });
+        $update->execute($recurringInvoice, $data);
 
         return redirect()
             ->route('admin.recurring-invoices.index')
@@ -172,39 +157,6 @@ final class RecurringInvoiceController extends Controller
         ));
     }
 
-    /**
-     * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
-     */
-    private function attributes(array $data): array
-    {
-        $studentId = isset($data['lms_student_id']) ? (int) $data['lms_student_id'] : null;
-        $startsOn = CarbonImmutable::parse((string) $data['starts_on']);
-
-        return [
-            'name' => (string) $data['name'],
-            'type' => $data['type'],
-            'contact_id' => (int) $data['contact_id'],
-            'lms_student_id' => $studentId,
-            // Snapshot, as on an invoice: what the schedule says must not
-            // change because a name was corrected in the LMS later.
-            'student_name' => $studentId === null
-                ? null
-                : ContactStudent::query()->forStudent($studentId)->value('student_name'),
-            'reference' => $data['reference'] ?? null,
-            'is_vat_inclusive' => (bool) $data['is_vat_inclusive'],
-            'notes' => $data['notes'] ?? null,
-            'terms' => $data['terms'] ?? null,
-            'frequency' => $data['frequency'],
-            'day_of_month' => (int) $data['day_of_month'],
-            'starts_on' => $startsOn,
-            'ends_on' => isset($data['ends_on']) ? CarbonImmutable::parse((string) $data['ends_on']) : null,
-            'next_run_on' => $startsOn,
-            'due_days' => isset($data['due_days']) ? (int) $data['due_days'] : null,
-            'is_active' => (bool) $data['is_active'],
-        ];
-    }
-
     /** @return array<string, mixed> */
     private function summarise(RecurringInvoice $schedule): array
     {
@@ -215,6 +167,7 @@ final class RecurringInvoiceController extends Controller
             'contact_name' => $schedule->contact?->name,
             'student_name' => $schedule->student_name,
             'frequency' => $schedule->frequency,
+            'interval_months' => $schedule->interval_months,
             'day_of_month' => $schedule->day_of_month,
             'next_run_on' => $schedule->next_run_on->toDateString(),
             'ends_on' => $schedule->ends_on?->toDateString(),

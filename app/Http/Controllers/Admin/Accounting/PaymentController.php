@@ -9,6 +9,7 @@ use App\Actions\Accounting\PostPayment;
 use App\Actions\Accounting\VoidPayment;
 use App\Exceptions\ClosedAccountingPeriodException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Accounting\AccountingDocumentCreateRequest;
 use App\Http\Requests\Admin\Accounting\PaymentRequest;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
@@ -16,6 +17,8 @@ use App\Models\Pas\Invoice;
 use App\Models\Pas\Payment;
 use App\Models\Pas\PaymentAllocation;
 use App\Services\Accounting\InvoiceBalanceService;
+use App\Services\Accounting\PaymentAcknowledgementView;
+use App\Services\OrganisationCurrency;
 use App\Support\DayBoundary;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -44,6 +47,8 @@ use RuntimeException;
 final class PaymentController extends Controller
 {
     private const PER_PAGE = 25;
+
+    public function __construct(private readonly PaymentAcknowledgementView $acknowledgements) {}
 
     public function index(Request $request): Response
     {
@@ -101,7 +106,7 @@ final class PaymentController extends Controller
         ]);
     }
 
-    public function create(Request $request): Response
+    public function create(AccountingDocumentCreateRequest $request): Response
     {
         Gate::authorize('create', Payment::class);
 
@@ -117,6 +122,7 @@ final class PaymentController extends Controller
 
         return Inertia::render('admin/accounting/payments/create', [
             'type' => $type,
+            'initialContactId' => $contactId,
             ...$this->formOptions($type, $contactId),
         ]);
     }
@@ -152,7 +158,7 @@ final class PaymentController extends Controller
         $payment->load([
             'contact:id,name,tin,email',
             'cashAccount:id,code,name',
-            'allocations.invoice:id,number,type,issue_date,total_centavos,amount_paid_centavos,status',
+            'allocations.invoice:id,number,type,issue_date,total_centavos,amount_paid_centavos,amount_credited_centavos,status',
             'journalEntry:id,entry_number,status',
         ]);
 
@@ -209,6 +215,9 @@ final class PaymentController extends Controller
 
         try {
             DB::transaction(function () use ($payment, $data, $allocator): void {
+                OrganisationCurrency::lock($payment->school_id);
+                $payment = Payment::query()->where('school_id', $payment->school_id)->lockForUpdate()->findOrFail($payment->id);
+                $this->assertMutable($payment);
                 $payment->update($this->attributes($data));
 
                 $allocator->execute($payment, (array) $data['allocations']);
@@ -230,6 +239,9 @@ final class PaymentController extends Controller
         $type = $payment->type;
 
         DB::transaction(function () use ($payment, $balances): void {
+            OrganisationCurrency::lock($payment->school_id);
+            $payment = Payment::query()->where('school_id', $payment->school_id)->lockForUpdate()->findOrFail($payment->id);
+            $this->assertMutable($payment);
             // Recompute before the delete, while the allocations are still
             // readable. A draft's allocations count for nothing, so nothing
             // moves — but an invoice whose only allocation came from this
@@ -336,6 +348,7 @@ final class PaymentController extends Controller
     {
         return [
             'id' => $payment->id,
+            'currency' => $payment->currency,
             'type' => $payment->type,
             'contact_name' => $payment->contact?->name,
             'payment_date' => $payment->payment_date->toDateString(),
@@ -372,8 +385,14 @@ final class PaymentController extends Controller
      */
     private function detail(Payment $payment): array
     {
+        $summary = $this->summarise($payment);
+        $acknowledgement = $this->acknowledgements->forPayment($payment);
+
         return [
-            ...$this->summarise($payment),
+            ...$summary,
+            'acknowledgement' => $acknowledgement,
+            'acknowledgement_error' => $acknowledgement === null ? $this->acknowledgements->creationError($payment) : null,
+            'can' => [...$summary['can'], 'create_acknowledgement' => $acknowledgement === null && $this->acknowledgements->canCreateFor($payment)],
             'notes' => $payment->notes,
             'posted_at' => $payment->posted_at?->toIso8601String(),
             'voided_at' => $payment->voided_at?->toIso8601String(),
@@ -455,7 +474,7 @@ final class PaymentController extends Controller
             ->where('contact_id', $contactId)
             ->orderBy('issue_date')
             ->orderBy('id')
-            ->get(['id', 'number', 'issue_date', 'due_date', 'total_centavos', 'amount_paid_centavos'])
+            ->get(['id', 'number', 'issue_date', 'due_date', 'total_centavos', 'amount_paid_centavos', 'amount_credited_centavos'])
             ->map(fn (Invoice $invoice): array => [
                 'id' => $invoice->id,
                 'number' => $invoice->number,

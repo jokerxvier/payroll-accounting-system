@@ -13,6 +13,7 @@ use App\Http\Requests\Admin\Accounting\ContactImportRequest;
 use App\Imports\ContactImport;
 use App\Models\Pas\AuditLog;
 use App\Models\Pas\Contact;
+use App\Models\Pas\School;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -79,6 +80,10 @@ final class ContactImportController extends Controller
     {
         Gate::authorize('create', Contact::class);
 
+        if (session('contact_import.school_id') !== School::current()?->id) {
+            session()->forget('contact_import');
+        }
+
         /** @var array<int, array<string, mixed>>|null $parsed */
         $parsed = session('contact_import.parsed');
 
@@ -92,10 +97,12 @@ final class ContactImportController extends Controller
 
     public function preview(ContactImportRequest $request): RedirectResponse
     {
+        $school = School::current() ?? abort(409, 'Select an organisation before importing contacts.');
         $import = new ContactImport;
         Excel::import($import, $request->file('file'));
 
         session([
+            'contact_import.school_id' => $school->id,
             'contact_import.parsed' => $import->parsed(),
             'contact_import.token' => (string) Str::uuid(),
             'contact_import.source_filename' => $request->file('file')?->getClientOriginalName(),
@@ -107,6 +114,13 @@ final class ContactImportController extends Controller
     public function confirm(Request $request, string $token): RedirectResponse
     {
         Gate::authorize('create', Contact::class);
+
+        $schoolId = School::current()?->id;
+        if ($schoolId === null || session('contact_import.school_id') !== $schoolId) {
+            session()->forget('contact_import');
+
+            return $this->refuse('token', 'The organisation changed. Re-upload the worksheet for the selected organisation.');
+        }
 
         if (session('contact_import.token') !== $token) {
             return $this->refuse('token', 'Preview is no longer valid. Re-upload the worksheet.');
@@ -120,7 +134,7 @@ final class ContactImportController extends Controller
         }
 
         try {
-            $result = app(ApplyContactImport::class)->execute($parsed);
+            $result = app(ApplyContactImport::class)->execute($parsed, $schoolId);
         } catch (DomainException $e) {
             return $this->refuse('file', $e->getMessage().' Correct the worksheet and upload it again.');
         }

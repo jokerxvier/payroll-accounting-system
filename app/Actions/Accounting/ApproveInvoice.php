@@ -6,9 +6,12 @@ namespace App\Actions\Accounting;
 
 use App\Exceptions\ClosedAccountingPeriodException;
 use App\Models\Pas\Invoice;
+use App\Models\Pas\School;
 use App\Services\Accounting\InvoiceNumberAllocator;
+use App\Services\Accounting\InvoicePdf;
 use App\Services\Accounting\InvoicePostingService;
 use App\Services\Accounting\InvoiceTotalsCalculator;
+use App\Services\OrganisationCurrency;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -47,6 +50,7 @@ final class ApproveInvoice
     public function __construct(
         private readonly InvoiceTotalsCalculator $calculator,
         private readonly InvoicePostingService $poster,
+        private readonly InvoicePdf $pdf,
     ) {}
 
     /**
@@ -64,6 +68,14 @@ final class ApproveInvoice
         }
 
         return DB::transaction(function () use ($invoice, $actorUserId): Invoice {
+            if (School::current()?->id !== $invoice->school_id) {
+                throw new DomainException('The invoice does not belong to the selected organisation.');
+            }
+            OrganisationCurrency::lock($invoice->school_id);
+            $invoice = Invoice::query()->where('school_id', $invoice->school_id)->lockForUpdate()->findOrFail($invoice->id);
+            if (! $invoice->isDraft()) {
+                throw new DomainException('This invoice has already changed or been approved.');
+            }
             $lines = $invoice->lines()->with('taxRate')->get();
 
             if ($lines->isEmpty()) {
@@ -98,6 +110,7 @@ final class ApproveInvoice
 
             // Inside the transaction on purpose — see the class docblock.
             $this->poster->post($invoice, $actorUserId);
+            $this->pdf->captureIssued($invoice);
 
             return $invoice->refresh();
         });

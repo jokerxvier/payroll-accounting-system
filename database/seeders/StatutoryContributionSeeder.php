@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Models\Pas\StatutoryContribution;
+use App\Services\Statutory\Sss2025Schedule;
 use App\Services\Statutory\StatutoryContributionResolver;
 use Illuminate\Database\Seeder;
 
@@ -201,7 +202,7 @@ final class StatutoryContributionSeeder extends Seeder
     }
 
     /**
-     * SSS contribution table — January 2025 rate (14% total: 5% EE / 9% ER).
+     * SSS contribution table — January 2025 rate (15% total: 5% EE / 10% ER).
      *
      * Source: SSS Circular 2024-006 (RA 11199 - Social Security Act of 2018).
      * The published table covers MSC ₱5,000 through MSC ₱35,000 in ₱500
@@ -222,61 +223,11 @@ final class StatutoryContributionSeeder extends Seeder
                 'applies_to' => StatutoryContribution::APPLIES_TO_GROSS_PAY,
                 'effective_to' => null,
                 'rules' => [
-                    'bands' => $this->buildSssBands(),
+                    'bands' => Sss2025Schedule::bands(),
                 ],
-                'notes' => 'SSS Circular 2024-006 (RA 11199); 14% rate (5% EE / 9% ER) effective January 2025. EC premium: PHP 10 for MSC <= PHP 14,500, PHP 30 above.',
+                'notes' => Sss2025Schedule::NOTES,
             ],
         );
-    }
-
-    /**
-     * Generate the 61 SSS salary bands per the January 2025 contribution table.
-     *
-     * The Monthly Salary Credit (MSC) starts at ₱5,000 and increments by ₱500
-     * up to ₱35,000. Each band's Monthly Salary Range (MSR) covers
-     * `MSC - 250` through `MSC + 249.99`. The first band's lower bound is 0
-     * (so very low salaries still hit MSC ₱5,000) and the last band's upper
-     * bound is null (so very high salaries are capped at MSC ₱35,000).
-     *
-     * Shares are computed as `MSC × rate_bp / 10000`, rounded to centavos
-     * with PHP's default round-half-away-from-zero. The downstream engine
-     * uses banker's rounding for live computations; these seeded shares
-     * match the official SSS table values.
-     *
-     * @return list<array{lower:int,upper:?int,contribution_base:int,employee_share:int,employer_share:int,employer_aux_share:int,employee_aux_share:int}>
-     */
-    private function buildSssBands(): array
-    {
-        $employeeRateBp = 500;  // 5.00%
-        $employerRateBp = 900;  // 9.00%
-
-        $minMsc = 500_000;       // PHP 5,000 in centavos
-        $step = 50_000;          // PHP 500
-        $maxMsc = 3_500_000;     // PHP 35,000
-        $ecLowerThreshold = 1_450_000; // PHP 14,500 — at-or-below pays PHP 10 EC
-
-        $bands = [];
-
-        for ($msc = $minMsc; $msc <= $maxMsc; $msc += $step) {
-            $lower = $msc === $minMsc ? 0 : $msc - 25_000;
-            $upper = $msc === $maxMsc ? null : $msc + 25_000;
-
-            $employeeShare = (int) round($msc * $employeeRateBp / 10_000);
-            $employerShare = (int) round($msc * $employerRateBp / 10_000);
-            $ecShare = $msc <= $ecLowerThreshold ? 1_000 : 3_000;
-
-            $bands[] = [
-                'lower' => $lower,
-                'upper' => $upper,
-                'contribution_base' => $msc,
-                'employee_share' => $employeeShare,
-                'employer_share' => $employerShare,
-                'employer_aux_share' => $ecShare,
-                'employee_aux_share' => 0,
-            ];
-        }
-
-        return $bands;
     }
 
     /**

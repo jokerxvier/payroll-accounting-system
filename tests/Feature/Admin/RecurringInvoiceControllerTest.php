@@ -11,7 +11,9 @@ use App\Models\Pas\School;
 use App\Models\User;
 use Database\Seeders\AccountingCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
+use Inertia\Testing\AssertableInertia as Assert;
 
 /*
  * The schedules screen.
@@ -24,6 +26,8 @@ use Illuminate\Support\Facades\Route;
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
+    useLmsSqliteMirror();
+    $this->withoutVite();
     $this->seed(AccountingCatalogSeeder::class);
 
     $this->income = ChartOfAccount::query()->where('code', '4100')->firstOrFail();
@@ -35,7 +39,9 @@ beforeEach(function (): void {
 
 function scheduleAuthAs(string $role): User
 {
-    $user = User::factory()->create();
+    $user = $role === 'platform-admin'
+        ? User::factory()->withoutLmsMirror()->create()->fresh()
+        : User::factory()->create();
     $user->syncRoles([$role]);
 
     return $user;
@@ -132,16 +138,102 @@ it('lets an auditor read but not write', function () {
         ->assertForbidden();
 });
 
-/* ── Creating happens on the invoice form ────────────────────────────── */
+/* ── Dedicated create page, shared invoice write workflow ───────────── */
 
-it('offers no way to create a schedule on its own', function () {
-    // A schedule is set up while raising the first invoice, so that the payer,
-    // the student and the lines are typed once — and so the month that invoice
-    // covers is claimed and cannot be billed again overnight. The routes that
-    // let one be created without a document are gone, not merely unlinked.
-    expect(Route::has('admin.recurring-invoices.create'))->toBeFalse()
+it('offers a dedicated create page while retaining the shared invoice store route', function (): void {
+    expect(Route::has('admin.recurring-invoices.create'))->toBeTrue()
         ->and(Route::has('admin.recurring-invoices.store'))->toBeFalse();
 });
+
+it('lets accounting makers open the recurring invoice form without creating records', function (string $role): void {
+    $this->actingAs(scheduleAuthAs($role))
+        ->get(route('admin.recurring-invoices.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/accounting/recurring-invoices/create')
+            ->where('type', Invoice::TYPE_SALES)
+            ->where('initialContactId', null)
+            ->has('contactOptions', 1)
+            ->where('contactOptions.0.id', $this->customer->id)
+            ->has('accountOptions')
+            ->has('taxRateOptions')
+            ->has('studentOptions'));
+
+    expect(Invoice::query()->count())->toBe(0)
+        ->and(RecurringInvoice::query()->count())->toBe(0);
+})->with(['super-admin', 'accountant', 'payroll-officer', 'platform-admin']);
+
+it('refuses recurring invoice creation for read-only and unrelated roles', function (string $role): void {
+    $this->actingAs(scheduleAuthAs($role))
+        ->get(route('admin.recurring-invoices.create'))
+        ->assertForbidden();
+})->with(['auditor', 'hr', 'employee']);
+
+it('requires both invoice and recurring invoice creation permissions', function (string $deniedModel): void {
+    Gate::before(static fn (User $user, string $ability, array $arguments): ?bool => $ability === 'create'
+        && ($arguments[0] ?? null) === $deniedModel ? false : null);
+
+    $this->actingAs(scheduleAuthAs('accountant'))
+        ->get(route('admin.recurring-invoices.create'))
+        ->assertForbidden();
+})->with([
+    'invoice permission' => [Invoice::class],
+    'schedule permission' => [RecurringInvoice::class],
+]);
+
+it('redirects guests from the recurring create page', function (): void {
+    $this->get(route('admin.recurring-invoices.create'))->assertRedirect(route('login'));
+});
+
+it('preselects an active customer and forces sales even when purchase is requested', function (): void {
+    $this->actingAs(scheduleAuthAs('accountant'))
+        ->get(route('admin.recurring-invoices.create', ['contact_id' => $this->customer->id, 'type' => Invoice::TYPE_PURCHASE]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/accounting/recurring-invoices/create')
+            ->where('type', Invoice::TYPE_SALES)
+            ->where('initialContactId', $this->customer->id));
+});
+
+it('rejects supplier-only and inactive contacts before rendering the recurring form', function (array $attributes, string $type): void {
+    $contact = Contact::factory()->create($attributes);
+
+    $this->actingAs(scheduleAuthAs('accountant'))
+        ->get(route('admin.recurring-invoices.create', ['contact_id' => $contact->id, 'type' => $type]))
+        ->assertSessionHasErrors('contact_id');
+})->with([
+    'supplier with sales' => [['is_customer' => false, 'is_supplier' => true], Invoice::TYPE_SALES],
+    'supplier with forged purchase' => [['is_customer' => false, 'is_supplier' => true], Invoice::TYPE_PURCHASE],
+    'inactive customer' => [['is_customer' => true, 'is_active' => false], Invoice::TYPE_SALES],
+]);
+
+it('isolates recurring form contacts to the current school', function (): void {
+    $otherSchool = School::factory()->create();
+    $foreign = Contact::factory()->create(['school_id' => $otherSchool->id, 'is_customer' => true]);
+
+    $this->actingAs(scheduleAuthAs('accountant'))
+        ->get(route('admin.recurring-invoices.create', ['contact_id' => $foreign->id]))
+        ->assertSessionHasErrors('contact_id');
+
+    $this->get(route('admin.recurring-invoices.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/accounting/recurring-invoices/create')
+            ->has('contactOptions', 1)
+            ->where('contactOptions.0.id', $this->customer->id));
+});
+
+it('preserves regular sales and purchase creation with valid contact preselection', function (string $type): void {
+    $contact = Contact::factory()->create(['is_customer' => true, 'is_supplier' => true]);
+
+    $this->actingAs(scheduleAuthAs('accountant'))
+        ->get(route('admin.invoices.create', ['type' => $type, 'contact_id' => $contact->id]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/accounting/invoices/create')
+            ->where('type', $type)
+            ->where('initialContactId', $contact->id));
+})->with([Invoice::TYPE_SALES, Invoice::TYPE_PURCHASE]);
 
 it('still refuses a schedule with no lines, now through the invoice', function () {
     // Every refusal the standalone form used to make is still made — the door
@@ -189,7 +281,7 @@ it('refuses an end date before the invoice it starts from', function () {
         ->assertSessionHasErrors('recurrence.ends_on');
 });
 
-it('refuses a cadence that is not one of the three', function () {
+it('refuses an unsupported cadence', function () {
     $this->actingAs(scheduleAuthAs('accountant'))
         ->post(route('admin.invoices.store'), repeatingInvoicePayload([
             'recurrence' => ['frequency' => 'fortnightly'],
@@ -258,6 +350,69 @@ it('leaves the run cursor alone when a schedule is edited', function () {
 });
 
 /* ── Pausing ─────────────────────────────────────────────────────────── */
+
+it('creates semiannual and custom schedules from the first invoice', function (string $frequency, ?int $interval, string $next): void {
+    $this->actingAs(scheduleAuthAs('payroll-officer'))->post(route('admin.invoices.store'), repeatingInvoicePayload([
+        'issue_date' => '2027-08-31', 'due_date' => null,
+        'recurrence' => ['frequency' => $frequency, 'interval_months' => $interval],
+    ]))->assertSessionHasNoErrors();
+    $schedule = RecurringInvoice::query()->sole();
+    expect($schedule->frequency)->toBe($frequency)
+        ->and($schedule->interval_months)->toBe($interval)
+        ->and($schedule->next_run_on->toDateString())->toBe($next)
+        ->and($schedule->periods()->count())->toBe(1)
+        ->and($schedule->periods()->sole()->period)->toBe('2027-08');
+})->with([['semiannually', null, '2028-02-29'], ['custom', 5, '2028-01-31']]);
+
+it('validates custom month intervals on invoice creation and schedule editing', function (mixed $interval): void {
+    $user = scheduleAuthAs('accountant');
+    $this->actingAs($user)->post(route('admin.invoices.store'), repeatingInvoicePayload([
+        'recurrence' => ['frequency' => 'custom', 'interval_months' => $interval],
+    ]))->assertSessionHasErrors('recurrence.interval_months');
+    expect(RecurringInvoice::query()->count())->toBe(0);
+    $schedule = RecurringInvoice::factory()->create(['contact_id' => $this->customer->id]);
+    $this->put(route('admin.recurring-invoices.update', $schedule), schedulePayload([
+        'frequency' => 'custom', 'interval_months' => $interval,
+    ]))->assertSessionHasErrors('interval_months');
+})->with([null, 0, -1, 121, '1.5', 'abc']);
+
+it('locks consumed cadence even for platform administrators', function (array $change, string $field): void {
+    $schedule = RecurringInvoice::factory()->create([
+        'contact_id' => $this->customer->id, 'starts_on' => '2026-09-01', 'next_run_on' => '2026-10-01',
+    ]);
+    $schedule->periods()->create(['period' => '2026-09', 'claimed_at' => now()]);
+    $this->actingAs(scheduleAuthAs('platform-admin'))->put(route('admin.recurring-invoices.update', $schedule), schedulePayload($change))
+        ->assertSessionHasErrors($field);
+    expect($schedule->fresh()->frequency)->toBe('monthly')
+        ->and($schedule->fresh()->next_run_on->toDateString())->toBe('2026-10-01')
+        ->and($schedule->periods()->pluck('period')->all())->toBe(['2026-09']);
+})->with([
+    [['frequency' => 'annually'], 'frequency'],
+    [['frequency' => 'custom', 'interval_months' => 2], 'frequency'],
+    [['starts_on' => '2026-10-01'], 'starts_on'],
+    [['day_of_month' => 15], 'day_of_month'],
+]);
+
+it('allows changing unused cadence and recalculates its next date', function (): void {
+    $schedule = RecurringInvoice::factory()->create(['contact_id' => $this->customer->id]);
+    $this->actingAs(scheduleAuthAs('accountant'))->put(route('admin.recurring-invoices.update', $schedule), schedulePayload([
+        'frequency' => 'custom', 'interval_months' => 5, 'starts_on' => '2026-08-20', 'day_of_month' => 5,
+    ]))->assertSessionHasNoErrors();
+    expect($schedule->fresh()->next_run_on->toDateString())->toBe('2027-01-05');
+});
+
+it('allows template and end date edits without changing a consumed schedule', function (): void {
+    $schedule = RecurringInvoice::factory()->create([
+        'contact_id' => $this->customer->id, 'frequency' => 'custom', 'interval_months' => 2,
+        'starts_on' => '2026-09-01', 'next_run_on' => '2026-11-01',
+    ]);
+    $schedule->periods()->create(['period' => '2026-09', 'claimed_at' => now()]);
+    $this->actingAs(scheduleAuthAs('accountant'))->put(route('admin.recurring-invoices.update', $schedule), schedulePayload([
+        'frequency' => 'custom', 'interval_months' => 2, 'name' => 'Updated', 'ends_on' => '2027-03-01',
+    ], ['unit_price_centavos' => 990_050]))->assertSessionHasNoErrors();
+    expect($schedule->fresh()->next_run_on->toDateString())->toBe('2026-11-01')
+        ->and($schedule->lines()->sole()->unit_price_centavos)->toBe(990_050);
+});
 
 it('pauses and resumes a schedule', function () {
     $schedule = RecurringInvoice::factory()->create(['contact_id' => $this->customer->id]);

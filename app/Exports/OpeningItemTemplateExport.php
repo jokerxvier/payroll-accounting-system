@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Exports;
 
 use App\Models\Pas\Contact;
+use App\Support\CurrencyFormatter;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithProperties;
+use Maatwebsite\Excel\Concerns\WithTitle;
 
 /**
  * The open-items worksheet: the unpaid documents behind the opening AR and AP.
@@ -23,7 +26,7 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
  * practically useless: the import matches on contact name, and a file typed
  * against the old system's spelling fails every row.
  */
-final class OpeningItemTemplateExport implements FromCollection, ShouldAutoSize, WithHeadings
+final class OpeningItemTemplateExport implements FromCollection, ShouldAutoSize, WithHeadings, WithProperties, WithTitle
 {
     /**
      * @return array<int, string>
@@ -100,5 +103,16 @@ final class OpeningItemTemplateExport implements FromCollection, ShouldAutoSize,
             'amount_already_paid' => $amountAlreadyPaid,
             'student_name' => $studentName,
         ];
+    }
+
+    /** @return array<string, string> */
+    public function properties(): array
+    {
+        return ['description' => 'Currency: '.CurrencyFormatter::code().'. Amounts are in major currency units.'];
+    }
+
+    public function title(): string
+    {
+        return 'Amounts ('.CurrencyFormatter::code().')';
     }
 }

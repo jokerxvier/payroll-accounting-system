@@ -3,6 +3,7 @@ import { Building2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -129,7 +130,7 @@ export default function SchoolsIndex({ schools, filters }: Props) {
         <>
             <Head title="Schools" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ADMIN"
                     title="Schools"
@@ -384,7 +385,7 @@ export default function SchoolsIndex({ schools, filters }: Props) {
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}

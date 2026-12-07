@@ -221,6 +221,7 @@ it('store dispatches one job per active employee and lands a computing run', fun
         ->from('/admin/payroll-runs/create')
         ->post('/admin/payroll-runs', [
             'pay_period_id' => $period->id,
+            'period_revision' => $period->revision,
         ]);
 
     $run = PayrollRun::query()->latest('id')->firstOrFail();
@@ -246,6 +247,7 @@ it('rejects store when the pay_period is not open', function () {
         ->from('/admin/payroll-runs/create')
         ->post('/admin/payroll-runs', [
             'pay_period_id' => $period->id,
+            'period_revision' => $period->revision,
         ])
         ->assertRedirect('/admin/payroll-runs/create')
         ->assertSessionHasErrors('pay_period_id');
@@ -356,7 +358,7 @@ it('hides all action buttons on a voided run for a platform-admin', function () 
         );
 });
 
-it('shows post, submit, void, and delete on a computed run for a platform-admin', function () {
+it('shows submit, void, and delete but not post on a computed run for a platform-admin', function () {
     $user = platformAdminForPayrollRuns();
     $run = PayrollRun::factory()->computed()->create();
 
@@ -367,8 +369,7 @@ it('shows post, submit, void, and delete on a computed run for a platform-admin'
             fn ($page) => $page
                 ->where('can.submit', true)
                 ->where('can.approve', false)
-                // DEMO: computed is directly postable now.
-                ->where('can.post', true)
+                ->where('can.post', false)
                 ->where('can.void', true)
                 ->where('can.delete', true),
         );

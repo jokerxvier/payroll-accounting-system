@@ -12,6 +12,7 @@ import {
 import { ReportRangeFilter } from '@/components/admin/report-range-filter';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
@@ -35,7 +36,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { formatMoney, formatMoneyCompact } from '@/lib/format-money';
+import { useMoneyFormatter } from '@/hooks/use-money-formatter';
 import { index as invoicesIndex } from '@/routes/admin/invoices';
 import { invoiceDashboard } from '@/routes/admin/reports';
 import type {
@@ -61,6 +62,7 @@ export default function InvoiceDashboard({
     filters,
     summary,
 }: InvoiceDashboardPageProps) {
+    const { formatMoney, formatMoneyCompact } = useMoneyFormatter();
     const form = useForm({
         preset: filters.preset,
         from: filters.from,
@@ -91,7 +93,7 @@ export default function InvoiceDashboard({
         <>
             <Head title="Invoice dashboard" />
 
-            <div className="mx-auto max-w-screen-2xl space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="FINANCIAL REPORTS"
                     title="Invoice dashboard"
@@ -117,7 +119,7 @@ export default function InvoiceDashboard({
                     }
                 />
 
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                     <StatCard
                         label="Total invoiced"
                         value={
@@ -130,7 +132,23 @@ export default function InvoiceDashboard({
                         value={
                             <Money amount={summary.collected_centavos / 100} />
                         }
-                        hint="Received in the range"
+                        hint="Cash received in the range"
+                    />
+                    <StatCard
+                        label="Credits issued"
+                        value={
+                            <Money amount={summary.credited_centavos / 100} />
+                        }
+                        hint="Issued less cancellations dated in the range"
+                    />
+                    <StatCard
+                        label="Available customer credit"
+                        value={
+                            <Money
+                                amount={summary.available_credit_centavos / 100}
+                            />
+                        }
+                        hint={`Unused credit as at ${summary.as_of}`}
                     />
                     <StatCard
                         label="Outstanding"
@@ -472,7 +490,10 @@ export default function InvoiceDashboard({
                                                 Invoiced
                                             </TableHead>
                                             <TableHead className="text-right">
-                                                Paid
+                                                Cash paid
+                                            </TableHead>
+                                            <TableHead className="text-right">
+                                                Credit applied
                                             </TableHead>
                                             <TableHead className="text-right">
                                                 Outstanding
@@ -505,7 +526,7 @@ export default function InvoiceDashboard({
                         )}
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
         </>
     );
 }
@@ -561,6 +582,12 @@ function PayerRow({ row }: { row: OutstandingPayerRow }) {
             </TableCell>
             <TableCell className="text-right">
                 <Money amount={row.paid_centavos / 100} showSymbol={false} />
+            </TableCell>
+            <TableCell className="text-right">
+                <Money
+                    amount={row.credited_centavos / 100}
+                    showSymbol={false}
+                />
             </TableCell>
             <TableCell className="text-right font-medium">
                 <Money

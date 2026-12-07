@@ -3,6 +3,8 @@ import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvoiceForm } from '@/components/admin/invoice-form';
 import type { InvoiceFormHandle } from '@/components/admin/invoice-form';
+import InvoiceCreate from '@/pages/admin/accounting/invoices/create';
+import RecurringInvoiceCreate from '@/pages/admin/accounting/recurring-invoices/create';
 import type {
     InvoiceAccountOption,
     InvoiceContactOption,
@@ -19,6 +21,7 @@ vi.mock('@inertiajs/react', async () => {
     const { useState: useStateInner } = await import('react');
 
     return {
+        Head: () => null,
         Link: ({ href, children, ...rest }: React.ComponentProps<'a'>) => (
             <a href={href} {...rest}>
                 {children}
@@ -50,7 +53,8 @@ vi.mock('@inertiajs/react', async () => {
                 processing: false,
                 isDirty: true,
                 setData: setField,
-                post,
+                post: (url: string, options: unknown) =>
+                    post(url, data, options),
                 put,
                 reset: vi.fn(),
                 clearErrors: vi.fn(),
@@ -100,10 +104,14 @@ const RATES: InvoiceTaxRateOption[] = [
     },
 ];
 
-function renderForm(): void {
+function renderForm(recurring = false): void {
     render(
         <InvoiceForm
-            mode={{ kind: 'create', type: 'sales' }}
+            mode={
+                recurring
+                    ? { kind: 'create', type: 'sales', recurring: true }
+                    : { kind: 'create', type: 'sales' }
+            }
             contactOptions={CONTACTS}
             accountOptions={ACCOUNTS}
             taxRateOptions={RATES}
@@ -147,6 +155,34 @@ function totalFor(label: string): string {
 }
 
 describe('InvoiceForm', () => {
+    it('preselects the contact and preserves edits when options refresh', () => {
+        const contacts = [...CONTACTS, { id: 2, name: 'Ana Reyes', tin: null }];
+        const props = {
+            mode: { kind: 'create', type: 'sales' } as const,
+            initialContactId: 1,
+            contactOptions: contacts,
+            accountOptions: ACCOUNTS,
+            taxRateOptions: RATES,
+        };
+        const { rerender } = render(<InvoiceForm {...props} />);
+
+        expect(screen.getByLabelText('Customer')).toHaveTextContent(
+            'Dela Cruz Family',
+        );
+        fireEvent.click(screen.getByLabelText('Customer'));
+        fireEvent.click(screen.getByRole('option', { name: /Ana Reyes/ }));
+        setValue('Line 1 description', 'Tuition for November');
+
+        rerender(<InvoiceForm {...props} contactOptions={[...contacts]} />);
+
+        expect(screen.getByLabelText('Customer')).toHaveTextContent(
+            'Ana Reyes',
+        );
+        expect(screen.getByLabelText('Line 1 description')).toHaveValue(
+            'Tuition for November',
+        );
+    });
+
     it('starts with one line', () => {
         renderForm();
 
@@ -807,7 +843,7 @@ describe('repeating an invoice', () => {
 
         render(
             <InvoiceForm
-                mode={{ kind: 'create', type: 'sales' }}
+                mode={{ kind: 'create', type: 'sales', recurring: true }}
                 contactOptions={CONTACTS}
                 accountOptions={ACCOUNTS}
                 taxRateOptions={RATES}
@@ -819,28 +855,158 @@ describe('repeating an invoice', () => {
         vi.useRealTimers();
     });
 
-    function tickRepeat(): void {
-        fireEvent.click(screen.getByLabelText('Repeat this invoice'));
-    }
-
-    it('offers to repeat a sales invoice', () => {
+    it('keeps standard invoices one-off with no recurrence controls', () => {
         renderForm();
-
         expect(
-            screen.getByLabelText('Repeat this invoice'),
-        ).toBeInTheDocument();
+            screen.queryByLabelText('Repeat this invoice'),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByLabelText('Frequency')).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Save draft invoice' }),
+        );
+        expect(post).toHaveBeenLastCalledWith(
+            '/admin/invoices',
+            expect.objectContaining({ type: 'sales', repeat: false }),
+            expect.anything(),
+        );
     });
 
-    it('keeps the cadence out of sight until it is asked for', () => {
-        // Most invoices are raised once. A form that quietly commits a school
-        // to billing a family every month would be a bad default to get wrong.
-        renderForm();
+    it('always shows the schedule in dedicated recurring mode', () => {
+        renderForm(true);
+        expect(
+            screen.queryByLabelText('Repeat this invoice'),
+        ).not.toBeInTheDocument();
+        expect(screen.getByLabelText('Frequency')).toBeInTheDocument();
+        expect(screen.getByLabelText('First invoice date')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Create draft & schedule' }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
+            'href',
+            '/admin/recurring-invoices',
+        );
+    });
 
-        expect(screen.queryByLabelText('Every')).not.toBeInTheDocument();
+    it('links a standard invoice to the separate recurring page with its initial customer', () => {
+        render(
+            <InvoiceCreate
+                type="sales"
+                initialContactId={1}
+                contactOptions={CONTACTS}
+                accountOptions={ACCOUNTS}
+                taxRateOptions={RATES}
+            />,
+        );
+        expect(
+            screen.getByRole('link', { name: 'New recurring invoice' }),
+        ).toHaveAttribute(
+            'href',
+            '/admin/recurring-invoices/create?contact_id=1',
+        );
+        expect(screen.queryByLabelText('Frequency')).not.toBeInTheDocument();
+    });
 
-        tickRepeat();
+    it('starts dedicated scheduling with the initial customer and does not reuse the one-off form state', () => {
+        const options = {
+            initialContactId: 1,
+            contactOptions: CONTACTS,
+            accountOptions: ACCOUNTS,
+            taxRateOptions: RATES,
+        };
+        const { rerender } = render(
+            <InvoiceCreate type="sales" {...options} />,
+        );
+        setValue('Line 1 description', 'Unsaved one-off invoice');
+        rerender(<RecurringInvoiceCreate {...options} />);
+        expect(
+            screen.getByRole('heading', { name: 'New recurring invoice' }),
+        ).toBeInTheDocument();
+        expect(screen.getByLabelText('Customer')).toHaveTextContent(
+            'Dela Cruz Family',
+        );
+        expect(screen.getByLabelText('Line 1 description')).toHaveValue('');
+        expect(screen.getByLabelText('Frequency')).toHaveTextContent('Monthly');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Create draft & schedule' }),
+        );
+        expect(post).toHaveBeenLastCalledWith(
+            '/admin/invoices',
+            expect.objectContaining({
+                type: 'sales',
+                contact_id: 1,
+                repeat: true,
+                recurrence: expect.objectContaining({ frequency: 'monthly' }),
+            }),
+            expect.anything(),
+        );
+    });
 
-        expect(screen.getByLabelText('Every')).toBeInTheDocument();
+    it('preserves recurring mode and a custom interval when demo data is filled', () => {
+        render(
+            <RecurringInvoiceCreate
+                canDemoFill
+                contactOptions={CONTACTS}
+                accountOptions={ACCOUNTS}
+                taxRateOptions={RATES}
+            />,
+        );
+        fireEvent.click(screen.getByLabelText('Frequency'));
+
+        for (const label of [
+            'Monthly',
+            'Quarterly',
+            'Semiannual (every 6 months)',
+            'Annually',
+            'Custom months',
+        ]) {
+            expect(
+                screen.getByRole('option', { name: label }),
+            ).toBeInTheDocument();
+        }
+
+        fireEvent.click(screen.getByRole('option', { name: 'Custom months' }));
+        setValue('Number of months', '4');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Fill with demo data' }),
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Create draft & schedule' }),
+        );
+        expect(post).toHaveBeenLastCalledWith(
+            '/admin/invoices',
+            expect.objectContaining({
+                type: 'sales',
+                repeat: true,
+                recurrence: expect.objectContaining({
+                    frequency: 'custom',
+                    interval_months: '4',
+                }),
+            }),
+            expect.anything(),
+        );
+    });
+
+    it('keeps bills on their existing one-off creation page', () => {
+        render(
+            <InvoiceCreate
+                type="purchase"
+                contactOptions={CONTACTS}
+                accountOptions={ACCOUNTS}
+                taxRateOptions={RATES}
+            />,
+        );
+        expect(
+            screen.queryByRole('link', { name: 'New recurring invoice' }),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByLabelText('Frequency')).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Save draft bill' }),
+        );
+        expect(post).toHaveBeenLastCalledWith(
+            '/admin/invoices',
+            expect.objectContaining({ type: 'purchase', repeat: false }),
+            expect.anything(),
+        );
     });
 
     it('does not offer it on a supplier bill', () => {
@@ -862,14 +1028,12 @@ describe('repeating an invoice', () => {
 
     it('reads the cadence day off the issue date', () => {
         renderOn('2026-08-15');
-        tickRepeat();
 
         expect(screen.getByText(/on day 15/)).toBeInTheDocument();
     });
 
     it('names the next invoice date, so a wrong issue date is caught early', () => {
         renderOn('2026-08-15');
-        tickRepeat();
 
         expect(
             screen.getByText(/Next invoice 15 September 2026/),
@@ -881,7 +1045,6 @@ describe('repeating an invoice', () => {
         // 31 January over to 3 March, which would show the operator a date the
         // server is never going to bill.
         renderOn('2026-01-31');
-        tickRepeat();
 
         expect(
             screen.getByText(/Next invoice 28 February 2026/),
@@ -891,16 +1054,14 @@ describe('repeating an invoice', () => {
     it('repeats due-on-receipt terms as due on receipt', () => {
         // No due date on the invoice, so none on the schedule either.
         renderOn('2026-08-01');
-        tickRepeat();
 
         expect(screen.getByText(/due on receipt/)).toBeInTheDocument();
     });
 
     it('follows the chosen cadence, not just months', () => {
         renderOn('2026-08-15');
-        tickRepeat();
 
-        fireEvent.click(screen.getByLabelText('Every'));
+        fireEvent.click(screen.getByLabelText('Frequency'));
         fireEvent.click(screen.getByRole('option', { name: 'Quarterly' }));
 
         expect(
@@ -911,15 +1072,50 @@ describe('repeating an invoice', () => {
     it('suggests a schedule name from the payer rather than demanding one', () => {
         // The operator is raising a document, not naming a rule. The server
         // derives the same name when the box is left empty.
-        renderForm();
+        renderForm(true);
 
         fireEvent.click(screen.getByLabelText('Customer'));
         fireEvent.click(screen.getByRole('option', { name: /Dela Cruz/ }));
-        tickRepeat();
 
         expect(screen.getByLabelText('Name this schedule')).toHaveAttribute(
             'placeholder',
             expect.stringContaining('Dela Cruz Family'),
         );
+    });
+
+    it('previews a semiannual leap-year month-end date', () => {
+        renderOn('2027-08-31');
+        fireEvent.click(screen.getByLabelText('Frequency'));
+        fireEvent.click(
+            screen.getByRole('option', { name: 'Semiannual (every 6 months)' }),
+        );
+        expect(
+            screen.getByText(/Next invoice 29 February 2028/),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByLabelText('Number of months'),
+        ).not.toBeInTheDocument();
+    });
+
+    it('previews custom month intervals and refuses an invalid preview', () => {
+        renderOn('2027-12-31');
+        fireEvent.click(screen.getByLabelText('Frequency'));
+        fireEvent.click(screen.getByRole('option', { name: 'Custom months' }));
+        fireEvent.change(screen.getByLabelText('Number of months'), {
+            target: { value: '2' },
+        });
+        expect(
+            screen.getByText(/Repeats every 2 months on day 31/),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(/Next invoice 29 February 2028/),
+        ).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Number of months'), {
+            target: { value: '0' },
+        });
+        expect(
+            screen.getByText(/Choose an interval between 1 and 120 months/),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/Next invoice/)).not.toBeInTheDocument();
     });
 });

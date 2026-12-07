@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\ValueObjects\Money;
 use Database\Factories\Pas\JournalEntryLineFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -21,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * ledger is read and printed (`THEME.md` §6.3), and it leaves no question
  * about which sign means what.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property int $journal_entry_id
@@ -34,6 +36,7 @@ final class JournalEntryLine extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<JournalEntryLineFactory> */
     use HasFactory;
@@ -43,6 +46,7 @@ final class JournalEntryLine extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'journal_entry_id',
         'line_number',
         'account_id',
@@ -82,12 +86,12 @@ final class JournalEntryLine extends Model
 
     public function debit(): Money
     {
-        return Money::fromCentavos($this->debit_centavos);
+        return Money::fromCentavos($this->debit_centavos, $this->currency);
     }
 
     public function credit(): Money
     {
-        return Money::fromCentavos($this->credit_centavos);
+        return Money::fromCentavos($this->credit_centavos, $this->currency);
     }
 
     /**

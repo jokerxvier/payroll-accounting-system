@@ -5,6 +5,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
+import CurrencyLayout from '@/layouts/currency-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Payroll and Accounting';
@@ -37,18 +38,19 @@ createInertiaApp({
     layout: (name) => {
         switch (true) {
             case name === 'welcome':
-                return null;
+            case name === 'workspaces/index':
+                return CurrencyLayout;
             // Customer-facing pages render their own chrome and must NOT get
             // AppLayout — it draws the admin sidebar and reads `auth.user`,
             // neither of which exists for a guest paying an invoice.
             case name.startsWith('public/'):
-                return null;
+                return CurrencyLayout;
             case name.startsWith('auth/'):
-                return AuthLayout;
+                return [CurrencyLayout, AuthLayout];
             case name.startsWith('settings/'):
-                return [AppLayout, SettingsLayout];
+                return [CurrencyLayout, AppLayout, SettingsLayout];
             default:
-                return AppLayout;
+                return [CurrencyLayout, AppLayout];
         }
     },
     strictMode: true,

@@ -11,9 +11,11 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { InvoiceSectionNav } from '@/components/admin/invoice-section-nav';
 import { InvoiceStatusBadge } from '@/components/admin/invoice-status-badge';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -150,7 +152,7 @@ export default function InvoiceIndex({
         <>
             <Head title={isSales ? 'Invoices' : 'Bills'} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={isSales ? 'Invoices' : 'Bills'}
@@ -176,6 +178,8 @@ export default function InvoiceIndex({
                         ) : undefined
                     }
                 />
+
+                {isSales && <InvoiceSectionNav active="invoices" />}
 
                 <div className="flex flex-wrap items-center gap-3">
                     {/*
@@ -364,6 +368,14 @@ export default function InvoiceIndex({
                                             <TableHead className="text-right text-xs tracking-wide text-muted-foreground uppercase">
                                                 Balance
                                             </TableHead>
+                                            <TableHead className="text-right">
+                                                Cash paid
+                                            </TableHead>
+                                            {isSales && (
+                                                <TableHead className="text-right">
+                                                    Credit applied
+                                                </TableHead>
+                                            )}
                                             <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">
                                                 Status
                                             </TableHead>
@@ -415,6 +427,24 @@ export default function InvoiceIndex({
                                                         }
                                                     />
                                                 </TableCell>
+                                                <TableCell className="text-right">
+                                                    <Money
+                                                        amount={
+                                                            row.amount_paid_centavos /
+                                                            100
+                                                        }
+                                                    />
+                                                </TableCell>
+                                                {isSales && (
+                                                    <TableCell className="text-right">
+                                                        <Money
+                                                            amount={
+                                                                (row.amount_credited_centavos ??
+                                                                    0) / 100
+                                                            }
+                                                        />
+                                                    </TableCell>
+                                                )}
                                                 <TableCell>
                                                     <InvoiceStatusBadge
                                                         status={row.status}
@@ -462,7 +492,7 @@ export default function InvoiceIndex({
                         </Button>
                     </div>
                 ) : null}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}

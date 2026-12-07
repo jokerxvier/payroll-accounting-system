@@ -3,7 +3,9 @@
 namespace App\Http\Middleware;
 
 use App\Models\Pas\School;
+use App\Services\CurrencyService;
 use App\Services\SchoolLogo;
+use App\Services\WorkspacePermissions;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 use Spatie\Multitenancy\Models\Tenant;
@@ -57,6 +59,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            'workspacePermissions' => app(WorkspacePermissions::class)->forUser($user, $tenant instanceof School ? $tenant : null),
             'auth' => [
                 // Merge Spatie role names onto the standard auth.user payload so
                 // the React side can role-gate UI affordances (e.g. the Admin
@@ -81,6 +84,11 @@ class HandleInertiaRequests extends Middleware
                 // to the generic mark either way.
                 'logo_url' => app(SchoolLogo::class)->url($tenant),
             ] : null,
+            'currency' => [
+                'code' => $tenant instanceof School ? $tenant->base_currency : 'PHP',
+                'display' => $tenant instanceof School ? $tenant->currency_display : 'code',
+            ],
+            'currencyOptions' => fn (): array => $user === null ? [] : app(CurrencyService::class)->selectionOptions(),
             // Only platform-admins (payroll-native + role) get the switcher
             // dropdown — feeds the in-app tenant switcher with the list of
             // active schools they can pin their session to. Empty array for

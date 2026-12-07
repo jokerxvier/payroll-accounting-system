@@ -198,6 +198,10 @@
 }
 
 @layer base {
+    html {
+        @apply [scrollbar-gutter:stable];
+    }
+
     * {
         @apply border-border;
     }

@@ -103,10 +103,10 @@ function pdfIssuedInvoice(string $type = Invoice::TYPE_SALES): Invoice
 
 /* ── Which documents carry a link ────────────────────────────────────── */
 
-it('mints a pay token when printing an issued sales invoice', function () {
+it('archives the pay token at approval for the original issued invoice', function () {
     $invoice = pdfIssuedInvoice();
 
-    expect($invoice->pay_token)->toBeNull();
+    expect($invoice->pay_token)->not->toBeNull();
 
     renderInvoicePdf($invoice);
 
@@ -134,17 +134,19 @@ it('leaves a purchase bill alone', function () {
     expect($bill->fresh()->pay_token)->toBeNull();
 });
 
-it('stops offering payment once the invoice is settled', function () {
+it('retains the issued original after settlement while the pay page remains live', function () {
     $invoice = pdfIssuedInvoice();
+
+    $original = renderInvoicePdf($invoice);
+    $token = $invoice->pay_token;
 
     $invoice->forceFill([
         'amount_paid_centavos' => $invoice->total_centavos,
         'status' => Invoice::STATUS_PAID,
     ])->save();
 
-    renderInvoicePdf($invoice->fresh());
-
-    expect($invoice->fresh()->pay_token)->toBeNull();
+    expect(renderInvoicePdf($invoice->fresh()))->toBe($original)
+        ->and($invoice->fresh()->pay_token)->toBe($token);
 });
 
 it('never churns a token that is already out there', function () {

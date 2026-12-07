@@ -127,54 +127,6 @@ parameters:
 			path: app/Actions/Payroll/ComputeBasicPay.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Pas\\Payslip\:\:\$ee\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Actions/Payroll/GeneratePayrollRunAction.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Pas\\Payslip\:\:\$employee_count\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Actions/Payroll/GeneratePayrollRunAction.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Pas\\Payslip\:\:\$er\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Actions/Payroll/GeneratePayrollRunAction.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Pas\\Payslip\:\:\$net\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Actions/Payroll/GeneratePayrollRunAction.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>ee" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Actions/Payroll/GeneratePayrollRunAction.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>employee_count" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Actions/Payroll/GeneratePayrollRunAction.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>er" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Actions/Payroll/GeneratePayrollRunAction.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>net" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Actions/Payroll/GeneratePayrollRunAction.php
-
-		-
 			message: '#^Anonymous function should return App\\Models\\Pas\\PayrollRun but returns App\\Models\\Pas\\PayrollRun\|null\.$#'
 			identifier: return.type
 			count: 1
@@ -251,36 +203,6 @@ parameters:
 			identifier: method.unresolvableReturnType
 			count: 1
 			path: app/Exports/EmployeeBulkEditExport.php
-
-		-
-			message: '#^Method App\\Exports\\EmployeeHistoryReportExport\:\:collection\(\) return type with generic class Illuminate\\Support\\Collection does not specify its types\: TKey, TValue$#'
-			identifier: missingType.generics
-			count: 1
-			path: app/Exports/EmployeeHistoryReportExport.php
-
-		-
-			message: '#^Parameter \#1 \.\.\.\$values of method Illuminate\\Support\\Collection\<int,array\<int, mixed\>\>\:\:push\(\) expects array\{mixed, mixed, mixed, mixed, string, string, string, string, \.\.\.\}, array\{''YEAR\-TO\-DATE''\} given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Exports/EmployeeHistoryReportExport.php
-
-		-
-			message: '#^Parameter \#1 \.\.\.\$values of method Illuminate\\Support\\Collection\<int,array\<int, mixed\>\>\:\:push\(\) expects array\{mixed, mixed, mixed, mixed, string, string, string, string, \.\.\.\}, array\{''Year'', ''Payslips'', ''Gross Pay'', ''Employee Deductions'', ''Employer…'', ''Net Pay''\} given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Exports/EmployeeHistoryReportExport.php
-
-		-
-			message: '#^Parameter \#1 \.\.\.\$values of method Illuminate\\Support\\Collection\<int,array\<int, mixed\>\>\:\:push\(\) expects array\{mixed, mixed, mixed, mixed, string, string, string, string, \.\.\.\}, array\{int, int, numeric\-string, numeric\-string, numeric\-string, numeric\-string\} given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Exports/EmployeeHistoryReportExport.php
-
-		-
-			message: '#^Parameter \#1 \.\.\.\$values of method Illuminate\\Support\\Collection\<int,array\<int, mixed\>\>\:\:push\(\) expects array\{mixed, mixed, mixed, mixed, string, string, string, string, \.\.\.\}, array\{\} given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Exports/EmployeeHistoryReportExport.php
 
 		-
 			message: '#^Method App\\Exports\\GeneralLedgerExport\:\:collection\(\) should return Illuminate\\Support\\Collection\<int, array\<int, string\>\> but returns Illuminate\\Support\\Collection\<int, array\{string, string, string, string, string, string, string, string\}\>\.$#'
@@ -403,19 +325,7 @@ parameters:
 			path: app/Http/Controllers/Admin/PayPeriodController.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Lms\\Staff\:\:\$email\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Controllers/Admin/PayrollRunController.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\Lms\\Staff\:\:\$full_name\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Http/Controllers/Admin/PayrollRunController.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Lms\\Staff\:\:\$staff_no\.$#'
 			identifier: property.notFound
 			count: 1
 			path: app/Http/Controllers/Admin/PayrollRunController.php
@@ -433,12 +343,6 @@ parameters:
 			path: app/Http/Controllers/Admin/PayrollRunController.php
 
 		-
-			message: '#^Parameter \#1 \$period of method App\\Actions\\Payroll\\GeneratePayrollRunAction\:\:execute\(\) expects App\\Models\\Pas\\PayPeriod, App\\Models\\Pas\\PayPeriod\|Illuminate\\Database\\Eloquent\\Collection\<int, App\\Models\\Pas\\PayPeriod\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Admin/PayrollRunController.php
-
-		-
 			message: '#^Return type of call to method Illuminate\\Pagination\\AbstractPaginator\<int,App\\Models\\Pas\\Payslip\>\:\:through\(\) contains unresolvable type\.$#'
 			identifier: method.unresolvableReturnType
 			count: 1
@@ -447,7 +351,7 @@ parameters:
 		-
 			message: '#^Using nullsafe method call on non\-nullable type Carbon\\CarbonImmutable\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
-			count: 3
+			count: 1
 			path: app/Http/Controllers/Admin/PayrollRunController.php
 
 		-
@@ -637,48 +541,6 @@ parameters:
 			path: app/Imports/EmployeeBulkEditImport.php
 
 		-
-			message: '#^Property App\\Imports\\EmployeeBulkEditImport\:\:\$parsed \(array\<int, array\{row_number\: int, lms_staff_id\: int\|null, profile_exists\: bool, full_name\: string\|null, changes\: array\<string, array\{from\: mixed, to\: mixed\}\>, errors\: array\<int, string\>\}\>\) does not accept non\-empty\-array\<int, array\<string, mixed\>\>\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: app/Imports/EmployeeBulkEditImport.php
-
-		-
-			message: '#^Cannot call method toPayPeriodInput\(\) on App\\Models\\Pas\\PayPeriod\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Jobs/Payroll/ComputeEmployeePayslipJob.php
-
-		-
-			message: '#^Parameter \#1 \$array \(list\<array\{code\: string, label\: string, amount\: int, bucket\: string, meta\: array\<string, mixed\>\|null\}\>\) of array_values is already a list, call has no effect\.$#'
-			identifier: arrayValues.list
-			count: 1
-			path: app/Jobs/Payroll/ComputeEmployeePayslipJob.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Lms\\Staff\:\:\$email\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Jobs/Payroll/RenderPayslipPdfJob.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Lms\\Staff\:\:\$full_name\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Jobs/Payroll/RenderPayslipPdfJob.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Lms\\Staff\:\:\$staff_no\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Jobs/Payroll/RenderPayslipPdfJob.php
-
-		-
-			message: '#^Using nullsafe method call on non\-nullable type Carbon\\CarbonImmutable\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Jobs/Payroll/RenderPayslipPdfJob.php
-
-		-
 			message: '#^Method App\\Models\\Lms\\Department\:\:scopeActive\(\) has parameter \$query with generic class Illuminate\\Database\\Eloquent\\Builder but does not specify its types\: TModel$#'
 			identifier: missingType.generics
 			count: 1
@@ -769,90 +631,6 @@ parameters:
 			path: app/Models/Lms/User.php
 
 		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/AccountingPeriod.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/Allowance.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/ChartOfAccount.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/Contact.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/DeductionType.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/GatewayWebhookEvent.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/RecurringInvoice.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/RecurringInvoiceLine.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/RecurringInvoicePeriod.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/ContactStudent.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/PaymentGatewaySetting.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/EmployeeAllowance.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/EmployeeDeduction.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/EmployeeLoan.php
-
-		-
 			message: '#^Class App\\Models\\Pas\\EmployeeProfile uses generic trait Illuminate\\Database\\Eloquent\\Factories\\HasFactory but does not specify its types\: TFactory$#'
 			identifier: missingType.generics
 			count: 1
@@ -861,12 +639,6 @@ parameters:
 		-
 			message: '#^Method App\\Models\\Pas\\EmployeeProfile\:\:newFactory\(\) return type with generic class Illuminate\\Database\\Eloquent\\Factories\\Factory does not specify its types\: TModel$#'
 			identifier: missingType.generics
-			count: 1
-			path: app/Models/Pas/EmployeeProfile.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
 			count: 1
 			path: app/Models/Pas/EmployeeProfile.php
 
@@ -883,32 +655,8 @@ parameters:
 			path: app/Models/Pas/EmployeeProfile.php
 
 		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/Invoice.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/InvoiceLine.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/JournalEntry.php
-
-		-
 			message: '#^Cannot call method movementCentavos\(\) on App\\Models\\Pas\\ChartOfAccount\|null\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: app/Models/Pas/JournalEntryLine.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
 			count: 1
 			path: app/Models/Pas/JournalEntryLine.php
 
@@ -947,30 +695,6 @@ parameters:
 			identifier: missingType.generics
 			count: 1
 			path: app/Models/Pas/PayPeriod.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/PayPeriod.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/Payment.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/PaymentAllocation.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/PayrollAdjustment.php
 
 		-
 			message: '#^Class App\\Models\\Pas\\PayrollRun uses generic trait Illuminate\\Database\\Eloquent\\Factories\\HasFactory but does not specify its types\: TFactory$#'
@@ -1033,12 +757,6 @@ parameters:
 			path: app/Models/Pas/PayrollRun.php
 
 		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/PayrollRun.php
-
-		-
 			message: '#^Class App\\Models\\Pas\\Payslip uses generic trait Illuminate\\Database\\Eloquent\\Factories\\HasFactory but does not specify its types\: TFactory$#'
 			identifier: missingType.generics
 			count: 1
@@ -1063,26 +781,8 @@ parameters:
 			path: app/Models/Pas/Payslip.php
 
 		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/Payslip.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/School.php
-
-		-
 			message: '#^Method App\\Models\\Pas\\StatutoryContribution\:\:newFactory\(\) return type with generic class Illuminate\\Database\\Eloquent\\Factories\\Factory does not specify its types\: TModel$#'
 			identifier: missingType.generics
-			count: 1
-			path: app/Models/Pas/StatutoryContribution.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
 			count: 1
 			path: app/Models/Pas/StatutoryContribution.php
 
@@ -1091,12 +791,6 @@ parameters:
 			identifier: rules.modelAppends
 			count: 1
 			path: app/Models/Pas/StatutoryContribution.php
-
-		-
-			message: '#^Parameter \#2 \$callback of static method Illuminate\\Database\\Eloquent\\Model\:\:registerModelEvent\(\) expects array\|\(callable\(\)\: mixed\)\|class\-string\|Illuminate\\Events\\QueuedClosure, ''App\\\\Observers…'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Models/Pas/TaxRate.php
 
 		-
 			message: '#^Property App\\Models\\User\:\:\$guard_name has no type specified\.$#'

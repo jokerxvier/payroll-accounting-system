@@ -25,7 +25,7 @@ use Carbon\CarbonImmutable;
  * @phpstan-type AgingBucket array{key: string, label: string, centavos: int}
  * @phpstan-type StatusSlice array{key: string, label: string, count: int, centavos: int}
  * @phpstan-type MonthPoint array{month: string, label: string, invoiced_centavos: int, collected_centavos: int}
- * @phpstan-type OutstandingRow array{contact_id: int, contact_name: string, students: list<string>, invoiced_centavos: int, paid_centavos: int, outstanding_centavos: int, oldest_due_date: ?string, days_overdue: int, status: string}
+ * @phpstan-type OutstandingRow array{contact_id: int, contact_name: string, students: list<string>, invoiced_centavos: int, paid_centavos: int, credited_centavos: int, outstanding_centavos: int, oldest_due_date: ?string, days_overdue: int, status: string}
  */
 final readonly class ReceivablesSummary
 {
@@ -41,6 +41,8 @@ final readonly class ReceivablesSummary
         public CarbonImmutable $asOf,
         public int $invoicedCentavos,
         public int $collectedCentavos,
+        public int $creditedCentavos,
+        public int $availableCreditCentavos,
         public int $outstandingCentavos,
         public int $overdueCentavos,
         public array $aging,
@@ -58,6 +60,8 @@ final readonly class ReceivablesSummary
             'as_of' => $this->asOf->toDateString(),
             'invoiced_centavos' => $this->invoicedCentavos,
             'collected_centavos' => $this->collectedCentavos,
+            'credited_centavos' => $this->creditedCentavos,
+            'available_credit_centavos' => $this->availableCreditCentavos,
             'outstanding_centavos' => $this->outstandingCentavos,
             'overdue_centavos' => $this->overdueCentavos,
             'aging' => $this->aging,

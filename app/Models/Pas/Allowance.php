@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use Database\Factories\Pas\AllowanceFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -24,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * "no cap configured yet" pending the BIR cap specification (Q3 in
  * rules/PLAN.md). Super-admin updates the cap once the client supplies it.
  *
+ * @property string $currency
  * @property int $id
  * @property string $code
  * @property string $name
@@ -38,6 +40,7 @@ final class Allowance extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<AllowanceFactory> */
     use HasFactory;

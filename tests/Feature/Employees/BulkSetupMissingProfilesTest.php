@@ -149,8 +149,6 @@ it('is tenant-scoped — a bulk run under tenant A does not touch tenant B staff
 });
 
 it('all created profiles carry the current tenant school_id', function (): void {
-    $user = authBulkAs('super-admin');
-
     $staffCount = allowlistedStaffCount();
     if ($staffCount === 0) {
         $this->markTestSkipped('LMS fixture data missing — no allowlisted sm_staffs rows in dev DB.');
@@ -160,6 +158,7 @@ it('all created profiles carry the current tenant school_id', function (): void 
     // trait fills its school_id, not the default's.
     $other = School::factory()->create(['slug' => 'bulk-school-id']);
     $other->makeCurrent();
+    $user = authBulkAs('super-admin');
 
     $this->actingAs($user)
         ->from('/employees')

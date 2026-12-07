@@ -2,6 +2,8 @@ import { Head, router } from '@inertiajs/react';
 import { Check, ChevronsUpDown, Users } from 'lucide-react';
 import { useState } from 'react';
 import { ReportExportMenu } from '@/components/admin/report-export-menu';
+import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -81,13 +83,8 @@ interface Props {
     ytd_by_year: YtdYear[];
 }
 
-function formatCurrency(centavos: number): string {
-    return new Intl.NumberFormat('en-PH', {
-        style: 'currency',
-        currency: 'PHP',
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    }).format(centavos / 100);
+function formatCurrency(centavos: number) {
+    return <Money amount={centavos / 100} signed className="text-inherit" />;
 }
 
 function formatDate(iso: string | null): string {
@@ -132,7 +129,7 @@ export default function EmployeeHistoryReport({
         <>
             <Head title="Employee history report" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="REPORTS"
                     title="Employee history"
@@ -387,7 +384,7 @@ export default function EmployeeHistoryReport({
                         </CardContent>
                     </Card>
                 ) : null}
-            </div>
+            </PageContainer>
         </>
     );
 }

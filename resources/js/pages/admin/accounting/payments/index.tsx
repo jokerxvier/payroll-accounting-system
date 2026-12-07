@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { PaymentStatusBadge } from '@/components/admin/payment-status-badge';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -142,7 +143,7 @@ export default function PaymentIndex({
         <>
             <Head title={isReceipt ? 'Receipts' : 'Payments out'} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={isReceipt ? 'Receipts' : 'Payments out'}
@@ -481,7 +482,7 @@ export default function PaymentIndex({
                         </Button>
                     </div>
                 ) : null}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}

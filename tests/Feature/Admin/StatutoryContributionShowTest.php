@@ -23,7 +23,7 @@ uses(RefreshDatabase::class);
 
 function showAuthAs(string $role): User
 {
-    $user = User::factory()->create();
+    $user = User::factory()->withoutLmsMirror()->create()->refresh();
     $user->syncRoles([$role]);
 
     return $user;
@@ -127,7 +127,7 @@ it('includes voided versions in history with voided_at populated', function () {
 });
 
 it('exposes can.update=true and can.void=true on an editable row', function () {
-    $user = showAuthAs('super-admin');
+    $user = showAuthAs('platform-admin');
     $row = StatutoryContribution::factory()->sss()->create([
         'effective_from' => CarbonImmutable::now()->addDays(7)->toDateString(),
         'effective_to' => null,

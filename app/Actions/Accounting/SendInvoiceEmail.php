@@ -9,8 +9,9 @@ use App\Mail\InvoiceIssuedMail;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\School;
 use App\Services\Accounting\InvoicePdf;
-use App\Services\SchoolLogo;
+use App\Support\CurrencyFormatter;
 use DomainException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Spatie\Multitenancy\Models\Tenant;
 
@@ -30,19 +31,15 @@ use Spatie\Multitenancy\Models\Tenant;
  * email the family the same invoice two or three times. Same check-then-claim
  * shape as `GatewayWebhookController`.
  *
- * **A recipient given explicitly is a person's instruction**, and is treated
- * as one: it overrides the payer's address on file, and it overrides the
- * already-sent guard above. That guard exists so a *retried approval* cannot
- * mail the same document twice — it was never meant to stop an operator who
- * has been told the invoice went to the wrong address, or never arrived.
- * Called with no recipient, this behaves exactly as it always has, which is
- * what keeps the unattended approval path safe.
+ * An explicit recipient overrides the payer's address on file. Initial sends
+ * also set `onlyIfUnsent`, so a stale page cannot silently request a resend.
+ * Deliberate resends may bypass the existing-send guard. Calls without an
+ * explicit recipient retain the guard used by unattended approval.
  */
 final class SendInvoiceEmail
 {
     public function __construct(
         private readonly MintInvoicePayToken $tokens,
-        private readonly SchoolLogo $logos,
         private readonly InvoicePdf $pdf,
     ) {}
 
@@ -50,15 +47,41 @@ final class SendInvoiceEmail
      * @param  ?string  $recipient  Where to send it. Null asks for the payer's
      *                              address on file, which is the unattended
      *                              path; anything else is a person's explicit
-     *                              instruction and wins over both the stored
-     *                              address and the already-sent guard.
+     *                              instruction and wins over the stored address.
+     * @param  bool  $onlyIfUnsent  Refuse an existing send claim even when a
+     *                              recipient was supplied by an initial-send dialog.
      * @return string A sentence for the operator: what happened, or why not.
      *
      * @throws DomainException The document is not in a state that can be sent.
      */
-    public function execute(Invoice $invoice, ?string $recipient = null): string
+    public function execute(Invoice $invoice, ?string $recipient = null, bool $onlyIfUnsent = false): string
     {
-        if (! $invoice->isIssued()) {
+        $tenant = Tenant::current();
+        if (! $tenant instanceof School || $invoice->school_id !== $tenant->id) {
+            throw new DomainException('The invoice does not belong to the selected organisation.');
+        }
+
+        $prepared = DB::transaction(function () use ($invoice, $recipient, $tenant, $onlyIfUnsent): array {
+            School::query()->whereKey($tenant->id)->lockForUpdate()->firstOrFail();
+            $current = Invoice::query()->where('school_id', $tenant->id)->lockForUpdate()->find($invoice->id)
+                ?? throw new DomainException('The invoice is no longer available.');
+
+            return $this->prepare($current, $recipient, $tenant, $onlyIfUnsent);
+        });
+
+        // Financial state and the send claim commit before queue handoff. An
+        // outer transaction, if present, must also commit before delivery.
+        if ($prepared['mail'] !== null && $prepared['recipient'] !== null) {
+            Mail::to($prepared['recipient'])->queue($prepared['mail']->afterCommit());
+        }
+
+        return $prepared['message'];
+    }
+
+    /** @return array{message: string, recipient: ?string, mail: ?InvoiceIssuedMail} */
+    private function prepare(Invoice $invoice, ?string $recipient, School $tenant, bool $onlyIfUnsent): array
+    {
+        if (! $invoice->isSales() || ! $invoice->isIssued()) {
             throw new DomainException(
                 'Only an issued document can be sent. Approve it first.',
             );
@@ -66,8 +89,12 @@ final class SendInvoiceEmail
 
         $wasAskedFor = $recipient !== null && $recipient !== '';
 
+        if ($invoice->sent_at !== null && $onlyIfUnsent) {
+            throw new DomainException('A send request is already recorded for this invoice. Refresh the page and choose Resend invoice if you want another email.');
+        }
+
         if ($invoice->sent_at !== null && ! $wasAskedFor) {
-            return sprintf('%s was already sent.', $invoice->number);
+            return ['message' => sprintf('%s was already sent.', $invoice->number), 'recipient' => null, 'mail' => null];
         }
 
         $invoice->loadMissing('contact');
@@ -76,10 +103,10 @@ final class SendInvoiceEmail
         if ($contact === null) {
             // The mail is addressed to a person by name, so a missing payer
             // record stops the send even when an address was typed.
-            return sprintf(
+            return ['message' => sprintf(
                 '%s could not be sent: its payer record is missing.',
                 $invoice->number,
-            );
+            ), 'recipient' => null, 'mail' => null];
         }
 
         $email = $wasAskedFor ? $recipient : $contact->email;
@@ -88,17 +115,11 @@ final class SendInvoiceEmail
             // Recorded rather than thrown: a payer with no email address is an
             // ordinary gap in the records, not a failure of the approval that
             // just happened.
-            return sprintf(
+            return ['message' => sprintf(
                 '%s was approved, but %s has no email address on file, so nothing was sent.',
                 $invoice->number,
                 $contact->name,
-            );
-        }
-
-        $tenant = Tenant::current();
-
-        if (! $tenant instanceof School) {
-            throw new DomainException('No school is current, so the pay link cannot be built.');
+            ), 'recipient' => null, 'mail' => null];
         }
 
         $token = $this->tokens->execute($invoice);
@@ -110,6 +131,7 @@ final class SendInvoiceEmail
         // the operator sees rather than a queue job that dies quietly having
         // told nobody the invoice never went.
         $pdf = base64_encode($this->pdf->bytes($invoice));
+        $original = $this->pdf->metadata($invoice);
 
         // Claimed before the mail is queued. A crash between the two loses one
         // email, which someone can resend; the other order sends two.
@@ -125,11 +147,11 @@ final class SendInvoiceEmail
                 : $invoice->status,
         ])->save();
 
-        Mail::to($email)->queue(new InvoiceIssuedMail(
-            schoolName: $tenant->registered_name ?: $tenant->name,
+        $mail = new InvoiceIssuedMail(
+            schoolName: $original['school_name'],
             invoiceNumber: $invoice->number ?? ('Invoice #'.$invoice->getKey()),
-            payerName: $contact->name,
-            amount: '₱'.number_format($invoice->total_centavos / 100, 2),
+            payerName: $original['payer_name'] ?? $contact->name,
+            amount: CurrencyFormatter::format($invoice->total_centavos, $original['currency'], $original['currency_display'] === 'hidden' ? 'code' : $original['currency_display']),
             dueDate: $invoice->due_date?->format('j F Y'),
             studentName: $invoice->student_name,
             payUrl: route('public.pay.show', [
@@ -141,12 +163,12 @@ final class SendInvoiceEmail
             // worker that shares no filesystem with the web node. Needs
             // `storage:link` and a reachable APP_URL, both of which the
             // sidebar logo already depends on.
-            logoUrl: $this->logos->absoluteUrl($tenant),
-            schoolEmail: $tenant->email,
+            logoUrl: $original['logo_url'],
+            schoolEmail: $original['school_email'],
             pdfBase64: $pdf,
             pdfFilename: $this->pdf->filename($invoice),
-        ));
+        );
 
-        return sprintf('%s was sent to %s.', $invoice->number, $email);
+        return ['message' => sprintf('Email requested for %s to %s. Delivery is not yet confirmed.', $invoice->number, $email), 'recipient' => $email, 'mail' => $mail];
     }
 }

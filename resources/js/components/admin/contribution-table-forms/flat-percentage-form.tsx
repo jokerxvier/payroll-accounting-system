@@ -269,7 +269,7 @@ export function FlatPercentageForm({
                         aria-hidden="true"
                         className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
                     >
-                        ₱
+                        PHP
                     </span>
                     <Input
                         id={capId}
@@ -280,7 +280,7 @@ export function FlatPercentageForm({
                         placeholder="50000.00"
                         aria-invalid={!capOk || undefined}
                         aria-describedby={`${capId}-help`}
-                        className="pl-7 text-right tabular-nums"
+                        className="pl-12 text-right tabular-nums"
                     />
                 </div>
                 <p

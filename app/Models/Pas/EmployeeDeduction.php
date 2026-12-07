@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\ValueObjects\PayPeriodInput;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -29,6 +30,7 @@ use InvalidArgumentException;
  * **exclusive** on the boundary day, mirroring
  * `StatutoryContribution::scopeForDate`.
  *
+ * @property string $currency
  * @property int $id
  * @property int $employee_profile_id
  * @property int $deduction_type_id
@@ -43,6 +45,7 @@ final class EmployeeDeduction extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<EmployeeDeductionFactory> */
     use HasFactory;
@@ -76,6 +79,7 @@ final class EmployeeDeduction extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'employee_profile_id',
         'deduction_type_id',
         'amount_centavos',

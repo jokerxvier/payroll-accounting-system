@@ -1,15 +1,18 @@
 import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, CalendarClock } from 'lucide-react';
 import { useRef } from 'react';
 import { InvoiceForm } from '@/components/admin/invoice-form';
 import type { InvoiceFormHandle } from '@/components/admin/invoice-form';
 import { DemoFillButton } from '@/components/dev/demo-fill-button';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
     create as invoiceCreate,
     index as invoiceIndex,
 } from '@/routes/admin/invoices';
+import { create as recurringInvoiceCreate } from '@/routes/admin/recurring-invoices';
 import type { InvoiceFormOptions, InvoiceType } from '@/types';
 
 interface Props extends InvoiceFormOptions {
@@ -33,7 +36,7 @@ export default function InvoiceCreate({
         <>
             <Head title={title} />
 
-            <div className="mx-auto max-w-5xl space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={title}
@@ -62,13 +65,47 @@ export default function InvoiceCreate({
                         </div>
                     }
                 />
-
-                <InvoiceForm
-                    ref={formRef}
-                    mode={{ kind: 'create', type }}
-                    {...options}
-                />
-            </div>
+                <div className="flex w-full max-w-5xl min-w-0 flex-col gap-6">
+                    {isSales && (
+                        <Alert>
+                            <CalendarClock />
+                            <AlertTitle>Billing on a schedule?</AlertTitle>
+                            <AlertDescription className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <p>
+                                    Start a recurring invoice for fees billed
+                                    every month, quarter or another interval.
+                                </p>
+                                <Button
+                                    asChild
+                                    variant="outline"
+                                    className="shrink-0"
+                                >
+                                    <Link
+                                        href={
+                                            recurringInvoiceCreate({
+                                                query: options.initialContactId
+                                                    ? {
+                                                          contact_id:
+                                                              options.initialContactId,
+                                                      }
+                                                    : {},
+                                            }).url
+                                        }
+                                    >
+                                        <CalendarClock data-icon="inline-start" />
+                                        New recurring invoice
+                                    </Link>
+                                </Button>
+                            </AlertDescription>
+                        </Alert>
+                    )}
+                    <InvoiceForm
+                        ref={formRef}
+                        mode={{ kind: 'create', type }}
+                        {...options}
+                    />
+                </div>
+            </PageContainer>
         </>
     );
 }

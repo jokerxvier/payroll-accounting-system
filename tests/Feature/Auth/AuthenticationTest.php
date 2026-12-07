@@ -20,7 +20,7 @@ test('users can authenticate using the login screen', function () {
     ]);
 
     $this->assertAuthenticated();
-    $response->assertRedirect(route('dashboard', absolute: false));
+    $response->assertRedirect(route('workspaces.index', absolute: false));
 
     // Phase A.2: a successful login must materialize / refresh a pas_users
     // row keyed on the LMS user id (id-preserved). The factory pre-creates

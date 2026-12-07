@@ -3,18 +3,24 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Admin\Accounting\AccountingPeriodController;
+use App\Http\Controllers\Admin\Accounting\AccountingTaxReportController;
 use App\Http\Controllers\Admin\Accounting\ChartOfAccountController;
 use App\Http\Controllers\Admin\Accounting\ChartOfAccountImportController;
 use App\Http\Controllers\Admin\Accounting\ContactController;
 use App\Http\Controllers\Admin\Accounting\ContactImportController;
+use App\Http\Controllers\Admin\Accounting\ContactStatementController;
+use App\Http\Controllers\Admin\Accounting\CreditNoteController;
+use App\Http\Controllers\Admin\Accounting\DocumentNumberingController;
 use App\Http\Controllers\Admin\Accounting\FinancialDashboardController;
 use App\Http\Controllers\Admin\Accounting\FinancialStatementController;
+use App\Http\Controllers\Admin\Accounting\InvoiceAttachmentController;
 use App\Http\Controllers\Admin\Accounting\InvoiceController;
 use App\Http\Controllers\Admin\Accounting\InvoicePrintController;
 use App\Http\Controllers\Admin\Accounting\JournalEntryController;
 use App\Http\Controllers\Admin\Accounting\LedgerReportController;
 use App\Http\Controllers\Admin\Accounting\OpeningBalanceController;
 use App\Http\Controllers\Admin\Accounting\OpeningItemController;
+use App\Http\Controllers\Admin\Accounting\PaymentAcknowledgementController;
 use App\Http\Controllers\Admin\Accounting\PaymentController;
 use App\Http\Controllers\Admin\Accounting\PaymentGatewaySettingController;
 use App\Http\Controllers\Admin\Accounting\ReceivablesDashboardController;
@@ -23,21 +29,33 @@ use App\Http\Controllers\Admin\Accounting\StudentImportController;
 use App\Http\Controllers\Admin\Accounting\TaxRateController;
 use App\Http\Controllers\Admin\AllowanceController;
 use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Admin\CurrencyController;
 use App\Http\Controllers\Admin\DeductionTypeController;
 use App\Http\Controllers\Admin\DevSeedController;
 use App\Http\Controllers\Admin\EmployeeBulkImportController;
 use App\Http\Controllers\Admin\OrganisationController;
 use App\Http\Controllers\Admin\PayPeriodController;
 use App\Http\Controllers\Admin\PayrollRunController;
+use App\Http\Controllers\Admin\PayrollTaxReportController;
 use App\Http\Controllers\Admin\ReportsController;
+use App\Http\Controllers\Admin\SchoolAccessController;
 use App\Http\Controllers\Admin\SchoolController;
 use App\Http\Controllers\Admin\StatutoryContributionController;
+use App\Http\Controllers\Admin\WorkspaceHubController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified'])
     ->prefix('admin')
     ->name('admin.')
     ->group(function (): void {
+        Route::resource('currencies', CurrencyController::class)->only(['index', 'store', 'update']);
+
+        Route::get('workspaces/{workspace}/{section}', [WorkspaceHubController::class, 'show'])
+            ->name('workspaces.show');
+
+        Route::get('school-access', [SchoolAccessController::class, 'index'])->name('school-access.index');
+        Route::patch('school-access/{user}', [SchoolAccessController::class, 'update'])->name('school-access.update');
+
         Route::get('contribution-tables', [StatutoryContributionController::class, 'index'])
             ->name('contribution-tables.index');
         Route::get('contribution-tables/create', [StatutoryContributionController::class, 'create'])
@@ -89,6 +107,8 @@ Route::middleware(['auth', 'verified'])
             ->name('pay-periods.store');
         Route::patch('pay-periods/{payPeriod}', [PayPeriodController::class, 'update'])
             ->name('pay-periods.update');
+        Route::patch('pay-periods/{payPeriod}/dates', [PayPeriodController::class, 'updateDates'])
+            ->name('pay-periods.update-dates');
 
         // Phase 3 Week 9 — Payroll runs (batch generate / show / list).
         // Approval + voiding land in Week 10; not exposed yet.
@@ -117,6 +137,8 @@ Route::middleware(['auth', 'verified'])
             ->name('payroll-runs.post');
         Route::post('payroll-runs/{payrollRun}/void', [PayrollRunController::class, 'void'])
             ->name('payroll-runs.void');
+        Route::post('payroll-runs/{payrollRun}/recalculate', [PayrollRunController::class, 'recalculate'])
+            ->name('payroll-runs.recalculate');
 
         // Phase 3 W11 — single-payslip standalone view (HTML) + sibling
         // .pdf route streaming a dompdf-rendered file (Stage B).
@@ -155,6 +177,10 @@ Route::middleware(['auth', 'verified'])
         // are an analytical surface needed by HR for monthly review.
         Route::get('reports/payroll-summary', [ReportsController::class, 'payrollSummary'])
             ->name('reports.payroll-summary');
+        Route::get('reports/payroll-tax', [PayrollTaxReportController::class, 'index'])
+            ->name('reports.payroll-tax');
+        Route::get('reports/payroll-tax/export', [PayrollTaxReportController::class, 'export'])
+            ->name('reports.payroll-tax.export');
         Route::get('reports/payroll-summary/export', [ReportsController::class, 'payrollSummaryExport'])
             ->name('reports.payroll-summary.export');
         Route::get('reports/employee-history', [ReportsController::class, 'employeeHistory'])
@@ -237,7 +263,7 @@ Route::middleware(['auth', 'verified'])
         Route::post('contacts/import/confirm/{token}', [ContactImportController::class, 'confirm'])
             ->name('contacts.import.confirm');
         Route::resource('contacts', ContactController::class)
-            ->except(['show', 'create', 'edit']);
+            ->except(['create', 'edit']);
 
         // Journal entries. Unlike the other accounting resources this keeps
         // its create/edit pages: the line grid needs the width (see the
@@ -281,6 +307,10 @@ Route::middleware(['auth', 'verified'])
             ->name('invoices.approve');
         Route::post('invoices/{invoice}/void', [InvoiceController::class, 'void'])
             ->name('invoices.void');
+        Route::get('invoices/{invoice}/reissue', [InvoiceController::class, 'reissue'])
+            ->name('invoices.reissue');
+        Route::post('invoices/{invoice}/reissue', [InvoiceController::class, 'storeReissue'])
+            ->name('invoices.reissue.store');
         Route::get('invoices/{invoice}/print', [InvoicePrintController::class, 'show'])
             ->name('invoices.print');
         // Mints the customer-facing pay link on first use. Registered before
@@ -291,18 +321,31 @@ Route::middleware(['auth', 'verified'])
         // change first. Before the resource, like the other transitions.
         Route::post('invoices/{invoice}/send', [InvoiceController::class, 'send'])
             ->name('invoices.send');
+        Route::post('invoices/{invoice}/attachments', [InvoiceAttachmentController::class, 'store'])->name('invoices.attachments.store');
+        Route::get('invoices/{invoice}/attachments/{attachment}', [InvoiceAttachmentController::class, 'show'])->name('invoices.attachments.show');
+        Route::get('invoices/{invoice}/attachments/{attachment}/download', [InvoiceAttachmentController::class, 'download'])->name('invoices.attachments.download');
+        Route::delete('invoices/{invoice}/attachments/{attachment}', [InvoiceAttachmentController::class, 'destroy'])->name('invoices.attachments.destroy');
         Route::resource('invoices', InvoiceController::class);
+        Route::get('document-numbering', [DocumentNumberingController::class, 'index'])->name('document-numbering.index');
+        Route::patch('document-numbering', [DocumentNumberingController::class, 'update'])->name('document-numbering.update');
+        Route::get('credit-notes/{creditNote}/reissue', [CreditNoteController::class, 'reissue'])->name('credit-notes.reissue');
+        Route::post('credit-notes/{creditNote}/reissue', [CreditNoteController::class, 'storeReissue'])->name('credit-notes.reissue.store');
+        Route::post('credit-notes/{creditNote}/approve', [CreditNoteController::class, 'approve'])->name('credit-notes.approve');
+        Route::post('credit-notes/{creditNote}/allocate', [CreditNoteController::class, 'allocate'])->name('credit-notes.allocate');
+        Route::post('credit-notes/{creditNote}/allocations/{creditNoteAllocation}/reverse', [CreditNoteController::class, 'reverseAllocation'])->name('credit-notes.allocations.reverse');
+        Route::post('credit-notes/{creditNote}/void', [CreditNoteController::class, 'void'])->name('credit-notes.void');
+        Route::post('credit-notes/{creditNote}/send', [CreditNoteController::class, 'send'])->name('credit-notes.send');
+        Route::get('credit-notes/{creditNote}/pdf', [CreditNoteController::class, 'pdf'])->name('credit-notes.pdf');
+        Route::resource('credit-notes', CreditNoteController::class)->parameters(['credit-notes' => 'creditNote'])->except('destroy');
 
-        // Recurring schedules. Pause/resume are registered before the resource
-        // so their static segments win against `recurring-invoices/{id}`, the
-        // same ordering constraint as the invoice transitions above.
+        // Create uses the invoice draft workflow so the first billed period is claimed atomically.
+        Route::get('recurring-invoices/create', [InvoiceController::class, 'createRecurring'])
+            ->name('recurring-invoices.create');
         Route::post('recurring-invoices/{recurringInvoice}/pause', [RecurringInvoiceController::class, 'pause'])
             ->name('recurring-invoices.pause');
         Route::post('recurring-invoices/{recurringInvoice}/resume', [RecurringInvoiceController::class, 'resume'])
             ->name('recurring-invoices.resume');
-        // No `create` or `store`: a schedule is set up on the invoice form,
-        // while the first invoice is being raised. What is left here manages
-        // schedules that already exist.
+        // The dedicated create page posts to invoices.store; this resource manages existing schedules.
         Route::resource('recurring-invoices', RecurringInvoiceController::class)
             ->parameters(['recurring-invoices' => 'recurringInvoice'])
             ->except(['show', 'create', 'store']);
@@ -316,14 +359,21 @@ Route::middleware(['auth', 'verified'])
             ->name('payments.post');
         Route::post('payments/{payment}/void', [PaymentController::class, 'void'])
             ->name('payments.void');
+        Route::post('payments/{payment}/acknowledgement', [PaymentAcknowledgementController::class, 'store'])->name('payments.acknowledgement.store');
+        Route::get('payments/{payment}/acknowledgement/pdf', [PaymentAcknowledgementController::class, 'pdf'])->name('payments.acknowledgement.pdf');
+        Route::post('payments/{payment}/acknowledgement/send', [PaymentAcknowledgementController::class, 'send'])->name('payments.acknowledgement.send');
         Route::resource('payments', PaymentController::class);
 
         // The school's own identity — logo, registered name, TIN, address.
         // No school id in the URL: it always edits whichever tenant the
         // request resolved to, so there is nothing to tamper with.
-        Route::get('organisation', [OrganisationController::class, 'edit'])
-            ->name('organisation.edit');
+        Route::get('organisation', [OrganisationController::class, 'legacyEdit'])
+            ->name('organisation.legacy.edit');
         Route::patch('organisation', [OrganisationController::class, 'update'])
+            ->name('organisation.legacy.update');
+        Route::get('organization', [OrganisationController::class, 'edit'])
+            ->name('organisation.edit');
+        Route::patch('organization', [OrganisationController::class, 'update'])
             ->name('organisation.update');
 
         // Payment gateway credentials. No `destroy` — a row nobody wants is
@@ -371,6 +421,12 @@ Route::middleware(['auth', 'verified'])
         // The accounting dashboard sits with the ledger reports because it is
         // one: the same posted entries, subtotalled rather than listed, and
         // authorised through the same `viewAny` on JournalEntry.
+        Route::get('reports/contact-statements', [ContactStatementController::class, 'index'])->name('reports.contact-statements.index');
+        Route::post('reports/contact-statements', [ContactStatementController::class, 'store'])->name('reports.contact-statements.store');
+        Route::get('reports/contact-statements/{statement}', [ContactStatementController::class, 'show'])->name('reports.contact-statements.show');
+        Route::post('reports/contact-statements/{statement}/send', [ContactStatementController::class, 'send'])->name('reports.contact-statements.send');
+        Route::get('reports/contact-statements/{statement}/{format}', [ContactStatementController::class, 'download'])->whereIn('format', ['pdf', 'xlsx'])->name('reports.contact-statements.download');
+
         Route::get('reports/accounting-dashboard', FinancialDashboardController::class)
             ->name('reports.accounting-dashboard');
         // The invoice dashboard is the operational counterpart, gated on
@@ -378,6 +434,9 @@ Route::middleware(['auth', 'verified'])
         // require being handed the school's profit.
         Route::get('reports/invoice-dashboard', ReceivablesDashboardController::class)
             ->name('reports.invoice-dashboard');
+        Route::get('reports/accounting-tax', [AccountingTaxReportController::class, 'index'])->name('reports.accounting-tax');
+        Route::get('reports/accounting-tax/export', [AccountingTaxReportController::class, 'export'])->name('reports.accounting-tax.export');
+
         Route::get('reports/trial-balance', [LedgerReportController::class, 'trialBalance'])
             ->name('reports.trial-balance');
         Route::get('reports/trial-balance/export', [LedgerReportController::class, 'trialBalanceExport'])

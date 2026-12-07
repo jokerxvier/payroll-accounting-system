@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Models\User;
 use App\ValueObjects\Money;
 use Carbon\CarbonImmutable;
@@ -36,6 +37,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * is legal from where; the policy and the actions both read them rather than
  * re-deriving from `status`.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property string $entry_number
@@ -58,6 +60,7 @@ final class JournalEntry extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<JournalEntryFactory> */
     use HasFactory;
@@ -98,6 +101,7 @@ final class JournalEntry extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'entry_number',
         'accounting_period_id',
         'date',
@@ -220,12 +224,12 @@ final class JournalEntry extends Model
 
     public function totalDebit(): Money
     {
-        return Money::fromCentavos($this->total_debit_centavos);
+        return Money::fromCentavos($this->total_debit_centavos, $this->currency);
     }
 
     public function totalCredit(): Money
     {
-        return Money::fromCentavos($this->total_credit_centavos);
+        return Money::fromCentavos($this->total_credit_centavos, $this->currency);
     }
 
     /**

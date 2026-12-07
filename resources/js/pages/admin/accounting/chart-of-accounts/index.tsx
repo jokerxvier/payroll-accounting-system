@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { ChartOfAccountEditSheet } from '@/components/admin/chart-of-account-edit-sheet';
 import { ChartOfAccountImportDialog } from '@/components/admin/chart-of-account-import-dialog';
 import { EmptyState } from '@/components/empty-state';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -414,7 +415,7 @@ export default function ChartOfAccountsIndex({
         <>
             <Head title="Chart of accounts" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Chart of accounts"
@@ -531,7 +532,7 @@ export default function ChartOfAccountsIndex({
                         ))}
                     </Tabs>
                 )}
-            </div>
+            </PageContainer>
 
             <ChartOfAccountEditSheet
                 open={sheetOpen}

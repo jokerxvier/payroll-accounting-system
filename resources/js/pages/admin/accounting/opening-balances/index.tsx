@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +29,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { CurrencyCode } from '@/contexts/currency-context';
 import { cn } from '@/lib/utils';
 import type {
     OpeningBalanceRow,
@@ -118,7 +120,7 @@ export default function OpeningBalancesIndex({
         <>
             <Head title="Opening balances" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Opening balances"
@@ -169,9 +171,9 @@ export default function OpeningBalancesIndex({
                     <CardContent className="space-y-4">
                         <p className="text-sm text-muted-foreground">
                             The template lists every account that can hold an
-                            opening balance. Enter figures in pesos — 1,234.56,
-                            not 123456 — in either the debit or the credit
-                            column, never both.
+                            opening balance. Enter figures in <CurrencyCode /> —
+                            1,234.56, not 123456 — in either the debit or the
+                            credit column, never both.
                         </p>
                         <Button variant="outline" asChild>
                             <a href={TEMPLATE_URL}>
@@ -553,7 +555,7 @@ export default function OpeningBalancesIndex({
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
         </>
     );
 }

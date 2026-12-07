@@ -108,18 +108,17 @@ it('respects status guard on approve', function () {
 it('respects status guard on post', function () {
     $user = userWithRole('super-admin');
 
-    // DEMO: approval bypassed — a computed run is directly postable.
-    expect($user->can('post', runAt(PayrollRun::STATUS_COMPUTED)))->toBeTrue()
+    expect($user->can('post', runAt(PayrollRun::STATUS_COMPUTED)))->toBeFalse()
         ->and($user->can('post', runAt(PayrollRun::STATUS_PENDING_APPROVAL)))->toBeFalse()
         ->and($user->can('post', runAt(PayrollRun::STATUS_APPROVED)))->toBeTrue()
         ->and($user->can('post', runAt(PayrollRun::STATUS_POSTED)))->toBeFalse();
 });
 
-it('allows makers to delete a run at any status (DEMO)', function (string $role) {
+it('allows makers to delete only eligible unfinished runs', function (string $role) {
     $user = userWithRole($role);
 
     expect($user->can('delete', runAt(PayrollRun::STATUS_COMPUTED)))->toBeTrue()
-        ->and($user->can('delete', runAt(PayrollRun::STATUS_POSTED)))->toBeTrue();
+        ->and($user->can('delete', runAt(PayrollRun::STATUS_POSTED)))->toBeFalse();
 })->with(['super-admin', 'payroll-officer', 'hr']);
 
 it('denies delete for non-maker roles', function (?string $role) {

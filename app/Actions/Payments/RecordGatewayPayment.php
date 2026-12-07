@@ -9,7 +9,9 @@ use App\Actions\Accounting\PostPayment;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\Payment;
 use App\Models\Pas\PaymentGatewaySetting;
+use App\Models\Pas\School;
 use App\Services\Accounting\InvoiceBalanceService;
+use App\Services\OrganisationCurrency;
 use App\Services\Payments\Data\GatewayEvent;
 use App\Services\Payments\GatewayAccountResolver;
 use DomainException;
@@ -56,6 +58,16 @@ final class RecordGatewayPayment
         GatewayEvent $event,
         Invoice $invoice,
     ): Payment {
+        if ($event->currency !== 'PHP' || $invoice->currency !== $event->currency
+            || $setting->school_id !== $invoice->school_id
+            || School::current()?->id !== $invoice->school_id) {
+            throw new DomainException('Gateway currency and organisation must match the PHP invoice.');
+        }
+
+        if ($event->feeCentavos > 0 && $event->feeCurrency !== $event->currency) {
+            throw new DomainException('Gateway fee currency must match the payment currency.');
+        }
+
         if (! $event->isPaid) {
             throw new DomainException(sprintf(
                 'Event [%s] does not represent a completed payment.',
@@ -75,7 +87,14 @@ final class RecordGatewayPayment
         }
 
         return DB::transaction(function () use ($setting, $event, $invoice): Payment {
+            OrganisationCurrency::lock($invoice->school_id);
+            $invoice = Invoice::query()->where('school_id', $invoice->school_id)->lockForUpdate()->findOrFail($invoice->id);
+            if (! $invoice->isIssued()) {
+                throw new DomainException('The invoice is no longer issued.');
+            }
             $payment = Payment::create([
+                'school_id' => $invoice->school_id,
+                'currency' => $invoice->currency,
                 'type' => Payment::TYPE_RECEIPT,
                 'contact_id' => $invoice->contact_id,
                 // Today, not the invoice's issue date: this is when the money

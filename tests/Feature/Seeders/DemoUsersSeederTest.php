@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\User;
 use Database\Seeders\DemoUsersSeeder;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
 beforeEach(function (): void {
@@ -26,7 +27,7 @@ beforeEach(function (): void {
  *     does not duplicate),
  *   - each account can authenticate via Fortify and reach /dashboard,
  *   - the on-login role-sync listener does NOT trample the seeded role
- *     for either the mapped (super-admin) or the null-role-id (auditor)
+ *     for either the mapped (super-admin) or the school-bound native (auditor)
  *     case.
  */
 
@@ -106,7 +107,7 @@ it('preserves Spatie roles on a second seeder run', function () {
     }
 });
 
-it('lets each demo account log in via the Fortify endpoint and reach the dashboard', function () {
+it('lets each demo account log in via the Fortify endpoint and open its workspace', function () {
     $this->seed(DemoUsersSeeder::class);
 
     foreach (DEMO_EMAILS as $email) {
@@ -116,7 +117,7 @@ it('lets each demo account log in via the Fortify endpoint and reach the dashboa
         ]);
 
         $this->assertAuthenticated();
-        $response->assertRedirect(route('dashboard', absolute: false));
+        $response->assertRedirect(route('workspaces.index', absolute: false));
 
         $this->post(route('logout'));
     }
@@ -128,8 +129,9 @@ it('preserves the auditor role across the on-login role-sync listener', function
     $auditor = User::query()->where('email', 'auditor@demo.test')->firstOrFail();
     expect($auditor->hasRole('auditor'))->toBeTrue();
 
-    // Simulate the Login event the listener subscribes to. With role_id NULL
-    // the listener returns early and must not touch the user's role set.
+    // Native school-bound identities keep their assigned payroll roles.
+    expect($auditor->getAttribute('lms_user_id'))->toBeNull()
+        ->and($auditor->getAttribute('school_id'))->not->toBeNull();
     Event::dispatch(new Login('web', $auditor, false));
 
     expect($auditor->fresh()->hasRole('auditor'))->toBeTrue();
@@ -156,4 +158,15 @@ it('preserves the payroll-officer and hr roles through the on-login mapping', fu
 
     expect($officer->fresh()->hasRole('payroll-officer'))->toBeTrue();
     expect($hr->fresh()->hasRole('hr'))->toBeTrue();
+});
+
+it('refuses live demo-user provisioning before writing either identity store', function (): void {
+    app()->instance('env', 'local');
+    try {
+        expect(fn () => $this->seed(DemoUsersSeeder::class))->toThrow(LogicException::class, 'isolated SQLite testing mirror');
+    } finally {
+        app()->instance('env', 'testing');
+    }
+    expect(User::query()->count())->toBe(0)
+        ->and(DB::table('users')->count())->toBe(0);
 });

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Spatie\Multitenancy\Models\Tenant;
 
 /**
  * @extends Factory<User>
@@ -53,6 +54,7 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
+            'school_id' => Tenant::current()?->getKey(),
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
@@ -117,6 +119,8 @@ class UserFactory extends Factory
             DB::table('pas_users')
                 ->where('id', $user->id)
                 ->update(['lms_user_id' => null]);
+            $user->setAttribute('lms_user_id', null);
+            $user->syncOriginalAttribute('lms_user_id');
         });
     }
 

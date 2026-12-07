@@ -1,8 +1,16 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft, Download, Printer } from 'lucide-react';
+import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
+import { RecordCurrency } from '@/components/record-currency';
 import { Button } from '@/components/ui/button';
+import { CurrencyCode } from '@/contexts/currency-context';
 import { show as payrollRunsShow } from '@/routes/admin/payroll-runs';
 import { pdf as payslipPdf } from '@/routes/admin/payroll-runs/payslips';
+import type {
+    CurrencyCode as CurrencyCodeValue,
+    CurrencyDisplay,
+} from '@/types/currency';
 import type { PayrollRunSummary, PayslipAuditLine } from '@/types/payroll-run';
 
 /**
@@ -20,6 +28,8 @@ import type { PayrollRunSummary, PayslipAuditLine } from '@/types/payroll-run';
  */
 
 interface PayslipDetail {
+    currency?: CurrencyCodeValue;
+    currency_display?: CurrencyDisplay;
     id: number;
     lms_staff_id: number;
     gross_pay_centavos: number;
@@ -52,6 +62,7 @@ interface ContributionRow {
 }
 
 interface Props {
+    documentNotice?: string | null;
     run: PayrollRunSummary;
     payslip: PayslipDetail;
     employee: EmployeeIdentity;
@@ -67,13 +78,8 @@ interface Props {
     contributions: ContributionRow[];
 }
 
-function peso(centavos: number): string {
-    return new Intl.NumberFormat('en-PH', {
-        style: 'currency',
-        currency: 'PHP',
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    }).format(centavos / 100);
+function money(centavos: number) {
+    return <Money amount={centavos / 100} signed className="text-inherit" />;
 }
 
 function formatDate(iso: string | null): string {
@@ -91,15 +97,18 @@ function formatDate(iso: string | null): string {
 /**
  * "1 – 30 July 2026" rather than two ISO strings, matching the PDF.
  *
- * Two details the browser gets wrong on its own: `en-PH` formats a long date
- * month-first ("July 30, 2026"), which would disagree with the PDF's
- * day-first `j F Y`, so the order is pinned with `en-GB`; and a date-only
- * string parses as midnight UTC, which in Manila is the previous evening, so
- * both ends are read at UTC noon where no timezone can move the day.
+ * Pay-period dates may arrive as date-only strings or Laravel's ISO datetime
+ * serialization. Preserve their calendar day, then format in UTC so the
+ * viewer's timezone cannot shift it. `en-GB` keeps the PDF's day-first order.
  */
 function periodLabel(start: string, end: string): string {
-    const from = new Date(`${start}T12:00:00Z`);
-    const to = new Date(`${end}T12:00:00Z`);
+    const from = periodDate(start);
+    const to = periodDate(end);
+
+    if (!from || !to) {
+        return '—';
+    }
+
     const sameMonth =
         from.getUTCFullYear() === to.getUTCFullYear() &&
         from.getUTCMonth() === to.getUTCMonth();
@@ -125,6 +134,21 @@ function periodLabel(start: string, end: string): string {
     return `${from.toLocaleDateString('en-GB', short)} – ${to.toLocaleDateString('en-GB', short)}`;
 }
 
+function periodDate(value: string): Date | null {
+    const calendarDay = /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/.exec(value)?.[1];
+
+    if (!calendarDay) {
+        return null;
+    }
+
+    const date = new Date(`${calendarDay}T12:00:00Z`);
+
+    return Number.isNaN(date.getTime()) ||
+        date.toISOString().slice(0, 10) !== calendarDay
+        ? null
+        : date;
+}
+
 /*
  * The document keeps the printed palette rather than the admin chrome's, and
  * stays on paper-white in dark mode: this panel is a preview of a sheet that
@@ -136,7 +160,19 @@ const NAVY = 'text-[#1F3A5F]';
 const QUIET = 'text-[#5B6675]';
 const RULE = 'border-[#C8CFD8]';
 
-export default function PayslipShow({
+export default function PayslipShow(props: Props) {
+    return (
+        <RecordCurrency
+            currency={props.payslip.currency}
+            display={props.payslip.currency_display}
+        >
+            <PayslipShowContent {...props} />
+        </RecordCurrency>
+    );
+}
+
+function PayslipShowContent({
+    documentNotice,
     run,
     payslip,
     employee,
@@ -160,9 +196,17 @@ export default function PayslipShow({
     return (
         <>
             <Head title={`Payslip · ${name}`} />
+            <PageContainer>
+                {documentNotice && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                        {documentNotice}
+                    </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                    Amounts in <CurrencyCode />
+                </p>
 
-            <div className="mx-auto max-w-4xl p-6">
-                <div className="no-print mb-6 flex items-center justify-between">
+                <div className="no-print flex flex-wrap items-center justify-between gap-3">
                     <Button asChild variant="outline" size="sm">
                         <Link href={payrollRunsShow(run.id).url}>
                             <ArrowLeft className="mr-1 h-4 w-4" />
@@ -195,7 +239,7 @@ export default function PayslipShow({
                 </div>
 
                 <article
-                    className={`rounded-md border bg-white p-8 shadow-sm sm:p-10 print:rounded-none print:border-0 print:p-0 print:shadow-none ${INK}`}
+                    className={`mx-auto w-full max-w-4xl min-w-0 rounded-md border bg-white p-8 shadow-sm sm:p-10 print:rounded-none print:border-0 print:p-0 print:shadow-none ${INK}`}
                 >
                     {/* Masthead */}
                     <header className="flex items-center gap-4">
@@ -374,11 +418,11 @@ export default function PayslipShow({
                                     </p>
                                     <p className="mt-0.5 text-xs text-[#9FB0C4]">
                                         Taxable income{' '}
-                                        {peso(payslip.taxable_income_centavos)}
+                                        {money(payslip.taxable_income_centavos)}
                                     </p>
                                 </div>
                                 <p className="font-serif text-3xl text-white tabular-nums">
-                                    {peso(payslip.net_pay_centavos)}
+                                    {money(payslip.net_pay_centavos)}
                                 </p>
                             </div>
 
@@ -432,15 +476,15 @@ export default function PayslipShow({
                                                         {row.label}
                                                     </td>
                                                     <td className="py-1 text-right tabular-nums">
-                                                        {peso(row.yours)}
+                                                        {money(row.yours)}
                                                     </td>
                                                     <td className="py-1 text-right tabular-nums">
-                                                        {peso(row.school)}
+                                                        {money(row.school)}
                                                     </td>
                                                     <td
                                                         className={`border-l py-1 pl-3 text-right font-bold tabular-nums ${RULE} text-[#0F5C4A]`}
                                                     >
-                                                        {peso(row.credited)}
+                                                        {money(row.credited)}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -453,7 +497,7 @@ export default function PayslipShow({
                                                 <td
                                                     className={`border-l py-1 pl-3 text-right tabular-nums ${RULE} text-[#0F5C4A]`}
                                                 >
-                                                    {peso(creditedTotal)}
+                                                    {money(creditedTotal)}
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -476,7 +520,7 @@ export default function PayslipShow({
                         </span>
                     </footer>
                 </article>
-            </div>
+            </PageContainer>
         </>
     );
 }
@@ -542,14 +586,14 @@ function Flow({
                             >
                                 <td className="py-1.5 pl-6">{line.label}</td>
                                 <td className="py-1.5 pr-1 text-right tabular-nums">
-                                    {peso(line.amount)}
+                                    {money(line.amount)}
                                 </td>
                             </tr>
                         ))}
                         <tr className={`border-t font-bold ${RULE}`}>
                             <td className="pt-2">{totalLabel}</td>
                             <td className="pt-2 pr-1 text-right tabular-nums">
-                                {peso(total)}
+                                {money(total)}
                             </td>
                         </tr>
                     </tbody>

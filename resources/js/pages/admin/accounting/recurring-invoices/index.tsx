@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { InvoiceSectionNav } from '@/components/admin/invoice-section-nav';
 import { EmptyState } from '@/components/empty-state';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -40,8 +42,8 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { create as invoiceCreate } from '@/routes/admin/invoices';
 import {
+    create as scheduleCreate,
     destroy as scheduleDestroy,
     edit as scheduleEdit,
     index as scheduleIndex,
@@ -49,7 +51,7 @@ import {
     resume as scheduleResume,
 } from '@/routes/admin/recurring-invoices';
 import type { RecurringInvoiceIndexProps, RecurringInvoiceRow } from '@/types';
-import { RECURRING_FREQUENCY_LABELS } from '@/types';
+import { recurringFrequencyLabel } from '@/types';
 
 /**
  * The standing instructions, not the invoices they raise.
@@ -97,28 +99,24 @@ export default function RecurringInvoiceIndex({
         <>
             <Head title="Recurring invoices" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Recurring invoices"
-                    description="Standing instructions that raise a draft invoice on a cadence. Set one up while raising an invoice — tick Repeat on the invoice form. Drafts still need approving before anything reaches the ledger."
+                    description="Manage scheduled customer invoices. Create the first draft and its schedule together; future invoices are generated as drafts and still need approval."
                     actions={
                         can.create ? (
                             <Button asChild>
-                                <Link
-                                    href={
-                                        invoiceCreate({
-                                            query: { type: 'sales' },
-                                        }).url
-                                    }
-                                >
+                                <Link href={scheduleCreate().url}>
                                     <Plus className="mr-1 h-4 w-4" />
-                                    New invoice
+                                    New recurring invoice
                                 </Link>
                             </Button>
                         ) : undefined
                     }
                 />
+
+                <InvoiceSectionNav active="recurring-invoices" />
 
                 <div className="flex flex-wrap items-center gap-3">
                     <div className="w-[11rem] space-y-1">
@@ -163,19 +161,13 @@ export default function RecurringInvoiceIndex({
                     <EmptyState
                         icon={CalendarClock}
                         title="No recurring invoices yet"
-                        description="A schedule bills the same family the same fees every month, so nobody has to type the invoice again. Raise the first invoice and tick Repeat on the form — the schedule takes over from the next month. It raises drafts; you still approve them."
+                        description="Set up monthly, quarterly, semiannual, annual or custom-month billing. Your first invoice is saved as a draft now, and future drafts follow the schedule. Approve each invoice when it is ready."
                         action={
                             can.create ? (
                                 <Button asChild>
-                                    <Link
-                                        href={
-                                            invoiceCreate({
-                                                query: { type: 'sales' },
-                                            }).url
-                                        }
-                                    >
+                                    <Link href={scheduleCreate().url}>
                                         <Plus className="mr-1 h-4 w-4" />
-                                        New invoice
+                                        New recurring invoice
                                     </Link>
                                 </Button>
                             ) : undefined
@@ -235,11 +227,10 @@ export default function RecurringInvoiceIndex({
                                                     ) : null}
                                                 </TableCell>
                                                 <TableCell className="text-sm">
-                                                    {
-                                                        RECURRING_FREQUENCY_LABELS[
-                                                            row.frequency
-                                                        ]
-                                                    }
+                                                    {recurringFrequencyLabel(
+                                                        row.frequency,
+                                                        row.interval_months,
+                                                    )}
                                                     <span className="text-muted-foreground">
                                                         {' '}
                                                         · day {row.day_of_month}
@@ -314,7 +305,7 @@ export default function RecurringInvoiceIndex({
                         </Button>
                     </div>
                 ) : null}
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pendingDelete !== null}

@@ -95,14 +95,15 @@ it('shows what each agency was credited, employee and employer together', functi
 
     expect($html)
         ->toContain('Credited to your record this period')
-        // 1,750.00 withheld + 3,150.00 paid by the school.
-        ->toContain('₱4,900.00');
+        // 1,750 withheld + 3,150 paid by the school.
+        ->toContain('PHP 4,900')
+        ->not->toContain('PHP 4,900.00');
 });
 
 it('keeps withholding tax out of the credited figure', function () {
     // Tax is remitted but buys no entitlement, so it must not inflate what
     // the employee believes an agency holds for them.
-    expect(renderPayslip())->not->toContain('₱9,078.40');
+    expect(renderPayslip())->not->toContain('PHP 9,078.40');
 });
 
 it('does not print machine codes at an employee', function () {
@@ -138,7 +139,7 @@ it('renders without a logo, a period, or any government number', function () {
 
     expect($html)->toContain('Trixy Ann Tamundong')
         ->toContain('Run 13')
-        ->toContain('₱40,671.60');
+        ->toContain('PHP 40,671.60');
 });
 
 it('renders the logo as an embedded data URI, never a URL', function () {
@@ -154,6 +155,68 @@ it('renders the logo as an embedded data URI, never a URL', function () {
 it('states the net pay and what it is', function () {
     expect(renderPayslip())
         ->toContain('Net pay')
-        ->toContain('₱40,671.60')
-        ->toContain('Taxable income ₱44,850.00');
+        ->toContain('PHP 40,671.60')
+        ->toContain('Taxable income PHP 44,850')
+        ->not->toContain('Taxable income PHP 44,850.00');
 });
+
+it('formats every payslip amount without hiding actual centavos', function (string $currency, string $display, string $prefix, bool $wholeNet): void {
+    $vm = payslipViewModel([
+        'currency' => $currency, 'currencyDisplay' => $display,
+        'payslip' => [
+            'gross_pay_centavos' => 5_995_050,
+            'total_employee_deductions_centavos' => $wholeNet ? 592_850 : 592_840,
+            'total_employer_contributions_centavos' => 335_025,
+            'net_pay_centavos' => $wholeNet ? 5_402_200 : 5_402_210,
+            'taxable_income_centavos' => 5_820_050,
+        ],
+    ]);
+    $vm['earnings'] = [
+        ['code' => 'BASIC_PAY', 'label' => 'Basic pay', 'amount' => 5_900_000],
+        ['code' => 'ALLOWANCE', 'label' => 'Allowance', 'amount' => 100_050],
+        ['code' => 'ADJUSTMENT', 'label' => 'Adjustment', 'amount' => -5_000],
+    ];
+    $vm['deductions'] = [
+        ['code' => 'SSS_EMPLOYEE', 'label' => 'SSS Contribution (employee)', 'amount' => 175_000],
+        ['code' => 'BIR_WITHHOLDING_EMPLOYEE', 'label' => 'Withholding tax', 'amount' => $wholeNet ? 417_850 : 417_840],
+    ];
+    $vm['employer_lines'] = [
+        ['code' => 'SSS_EMPLOYER', 'label' => 'SSS Contribution (employer)', 'amount' => 315_025],
+        ['code' => 'PAGIBIG_EMPLOYER', 'label' => 'Pag-IBIG (employer)', 'amount' => 20_000],
+    ];
+    $html = View::make('payslips.pdf', $vm)->render();
+    expect($html)->toContain('Currency: '.$currency)->not->toContain('59,000.00');
+    $document = new DOMDocument;
+    $document->loadHTML('<?xml encoding="UTF-8">'.$html);
+    $xpath = new DOMXPath($document);
+    $cells = static function (string $query) use ($xpath): array {
+        $values = [];
+        foreach ($xpath->query($query) as $node) {
+            $value = trim($node->textContent);
+            if ($value !== '') {
+                $values[] = $value;
+            }
+        }
+
+        return $values;
+    };
+    expect($cells('//table[@class="lines"]//td[@class="line-amount"]'))->toBe([
+        $prefix.'59,000', $prefix.'1,000.50', '-'.$prefix.'50', $prefix.'59,950.50',
+        $prefix.'1,750', $prefix.($wholeNet ? '4,178.50' : '4,178.40'), $prefix.($wholeNet ? '5,928.50' : '5,928.40'),
+        $prefix.'3,150.25', $prefix.'200', $prefix.'3,350.25',
+    ])->and($cells('//td[@class="net-amount"]'))->toBe([$prefix.($wholeNet ? '54,022' : '54,022.10')])
+        ->and($cells('//span[@class="net-sub"]'))->toBe(['Taxable income '.$prefix.'58,200.50'])
+        ->and($cells('//table[@class="credit-table"]//tr/td[position() > 1]'))->toBe([
+            $prefix.'1,750', $prefix.'3,150.25', $prefix.'4,900.25',
+            $prefix.'0', $prefix.'200', $prefix.'200', $prefix.'5,100.25',
+        ]);
+})->with([
+    'peso code and fractional net' => ['PHP', 'code', 'PHP ', false],
+    'peso code and whole net' => ['PHP', 'code', 'PHP ', true],
+    'peso symbol' => ['PHP', 'symbol', '₱', false],
+    'dirham code' => ['AED', 'code', 'AED ', false],
+    'dollar symbol' => ['USD', 'symbol', '$', false],
+    'hidden currency' => ['USD', 'hidden', '', false],
+    'added euro symbol' => ['EUR', 'symbol', '€', false],
+    'added pound code and whole net' => ['GBP', 'code', 'GBP ', true],
+]);

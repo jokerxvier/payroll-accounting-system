@@ -87,7 +87,7 @@ export function MoneyInput({
                         aria-hidden="true"
                         className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
                     >
-                        ₱
+                        PHP
                     </span>
                 )}
                 <Input
@@ -102,7 +102,7 @@ export function MoneyInput({
                     }
                     className={cn(
                         'text-right tabular-nums',
-                        showSymbol && 'pl-7',
+                        showSymbol && 'pl-12',
                     )}
                 />
             </div>

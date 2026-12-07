@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @phpstan-type RulesShape array<string, mixed>
  *
  * @property int $id
+ * @property string $currency
  * @property string $contribution_code
  * @property string $label
  * @property string $algorithm
@@ -125,6 +126,7 @@ final class StatutoryContribution extends Model
     /** @var list<string> */
     protected $fillable = [
         'contribution_code',
+        'currency',
         'label',
         'algorithm',
         'application_order',

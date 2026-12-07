@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
+use App\Services\CurrencyService;
+use App\Services\OrganisationCurrency;
+use App\Support\CurrencyFormatter;
 use Carbon\CarbonImmutable;
 use Database\Factories\Pas\SchoolFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 use Spatie\Multitenancy\Models\Tenant;
 
 /**
@@ -34,6 +38,9 @@ use Spatie\Multitenancy\Models\Tenant;
  * `landlord_database_connection_name` null in config/multitenancy.php.
  *
  * @property int $id
+ * @property string $base_currency
+ * @property string $currency_display
+ * @property ?CarbonImmutable $currency_locked_at
  * @property string $name
  * @property string $slug
  * @property ?string $domain
@@ -59,9 +66,13 @@ class School extends Tenant
 
     protected $table = 'pas_schools';
 
+    protected $attributes = ['base_currency' => 'PHP', 'currency_display' => 'code', 'currency_locked_at' => null];
+
     /** @var list<string> */
     protected $fillable = [
         'name',
+        'base_currency',
+        'currency_display',
         'registered_name',
         'tin',
         'business_address',
@@ -85,9 +96,51 @@ class School extends Tenant
         return [
             'lms_db_password' => 'encrypted',
             'books_opened_on' => 'immutable_date',
+            'currency_locked_at' => 'immutable_datetime',
             'is_active' => 'boolean',
             'lms_db_port' => 'integer',
         ];
+    }
+
+    /** @param array<string, mixed> $options */
+    public function save(array $options = []): bool
+    {
+        CurrencyFormatter::assertSupported($this->base_currency);
+        if (! in_array($this->currency_display, CurrencyFormatter::DISPLAYS, true)) {
+            throw ValidationException::withMessages(['currency_display' => 'Choose a valid currency display.']);
+        }
+        if (! $this->exists) {
+            return $this->getConnection()->transaction(function () use ($options): bool {
+                if (($auditSchool = self::current()) instanceof self) {
+                    OrganisationCurrency::lock($auditSchool->id);
+                }
+                app(CurrencyService::class)->assertEnabledForSelection($this->base_currency);
+
+                return parent::save($options);
+            });
+        }
+        if (! $this->isDirty('base_currency') && ! $this->isDirty('currency_locked_at')) {
+            return parent::save($options);
+        }
+
+        return $this->getConnection()->transaction(function () use ($options): bool {
+            if (($auditSchool = self::current()) instanceof self && $auditSchool->id !== $this->id) {
+                OrganisationCurrency::lock($auditSchool->id);
+            }
+            $current = OrganisationCurrency::lock($this->id);
+            if ($current->currency_locked_at !== null && $this->currency_locked_at === null) {
+                $this->currency_locked_at = $current->currency_locked_at;
+            }
+            if ($current->base_currency !== $this->base_currency
+                && ($current->currency_locked_at !== null || app(OrganisationCurrency::class)->hasMonetaryData($current))) {
+                throw ValidationException::withMessages(['base_currency' => 'Currency is fixed once monetary data has been saved.']);
+            }
+            if ($current->base_currency !== $this->base_currency) {
+                app(CurrencyService::class)->assertEnabledForSelection($this->base_currency);
+            }
+
+            return parent::save($options);
+        });
     }
 
     /** @return Factory<self> */

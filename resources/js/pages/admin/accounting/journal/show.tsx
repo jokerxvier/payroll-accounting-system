@@ -3,6 +3,7 @@ import { ArrowLeft, Lock, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -77,7 +78,7 @@ export default function JournalShow({ entry }: Props) {
         <>
             <Head title={entry.entry_number ?? 'Draft journal entry'} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={entry.entry_number ?? 'Draft entry'}
@@ -248,7 +249,7 @@ export default function JournalShow({ entry }: Props) {
                         </div>
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
 
             <AlertDialog
                 open={pending !== null}

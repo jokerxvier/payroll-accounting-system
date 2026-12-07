@@ -193,11 +193,11 @@ function composeDemoPayment(
     };
 }
 
-function buildDefaults(mode: Mode): FormShape {
+function buildDefaults(mode: Mode, initialContactId: number | null): FormShape {
     if (mode.kind === 'create') {
         return {
             type: mode.type,
-            contact_id: null,
+            contact_id: initialContactId,
             payment_date: today(),
             amount_centavos: 0,
             cash_account_id: null,
@@ -225,12 +225,13 @@ function buildDefaults(mode: Mode): FormShape {
 
 export function PaymentForm({
     mode,
+    initialContactId = null,
     ref,
     contactOptions,
     cashAccountOptions,
     outstandingInvoices,
 }: PaymentFormProps) {
-    const form = useForm<FormShape>(buildDefaults(mode));
+    const form = useForm<FormShape>(buildDefaults(mode, initialContactId));
     const isEdit = mode.kind === 'edit';
     const isReceipt = form.data.type === 'receipt';
 

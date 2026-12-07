@@ -5,118 +5,92 @@ declare(strict_types=1);
 namespace App\Actions\Payroll;
 
 use App\Jobs\Payroll\ComputeEmployeePayslipJob;
-use App\Models\Pas\EmployeeProfile;
 use App\Models\Pas\PayPeriod;
 use App\Models\Pas\PayrollRun;
+use App\Models\Pas\School;
+use App\Services\OrganisationCurrency;
+use DomainException;
 use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
-/**
- * Orchestrates the "Generate payroll" lifecycle for one pay period.
- *
- * Lifecycle implemented here:
- *   draft  → computing (this action)
- *   computing → computed (the batch's `then` finalizer)
- *
- * Approval / posting / voiding land in Week 10. This action is the only
- * sanctioned producer of `PayrollRun` rows; downstream UI (Stage C) calls
- * it via an admin controller endpoint.
- */
 final class GeneratePayrollRunAction
 {
-    /**
-     * Create a payroll run for the given period and dispatch one
-     * {@see ComputeEmployeePayslipJob} per active employee.
-     *
-     * Returns the created `PayrollRun`. If there are no active employees
-     * the run is still created and immediately marked `computed` with all
-     * totals zeroed — keeps callers (and the UI) on a uniform happy path.
-     */
+    public function __construct(private readonly PreparePayrollRunAction $prepare) {}
+
     public function execute(PayPeriod $period): PayrollRun
     {
-        // Period locking: refuse to start a new run when the latest run on
-        // this period is approved or posted. A voided run doesn't lock —
-        // admins can re-run after voiding.
-        $latest = PayrollRun::query()
-            ->where('pay_period_id', $period->id)
-            ->whereIn('status', [PayrollRun::STATUS_APPROVED, PayrollRun::STATUS_POSTED])
-            ->exists();
-
-        if ($latest) {
-            throw new \DomainException(sprintf(
-                'Pay period [%s] is locked by an approved or posted payroll run. Void the existing run before re-generating.',
-                $period->code,
-            ));
+        $school = School::current();
+        if ($school === null || $school->id !== (int) $period->school_id) {
+            throw new DomainException('Payroll generation requires a period in the current organisation.');
         }
 
-        $employeeIds = EmployeeProfile::query()
-            ->where('is_active', true)
-            ->pluck('id')
-            ->all();
+        return DB::transaction(function () use ($school, $period): PayrollRun {
+            OrganisationCurrency::lock($school->id);
+            $locked = PayPeriod::query()->where('school_id', $school->id)->lockForUpdate()->findOrFail($period->id);
+            if ($locked->status !== PayPeriod::STATUS_OPEN || $locked->revision !== $period->revision) {
+                throw new DomainException('The pay period changed or is not open. Reload before continuing.');
+            }
+            // Locking reads must observe transitions committed while waiting for the school lock.
+            if (PayrollRun::query()->where('school_id', $school->id)->where('pay_period_id', $locked->id)->whereIn('status', [PayrollRun::STATUS_COMPUTING, PayrollRun::STATUS_PENDING_APPROVAL, PayrollRun::STATUS_APPROVED, PayrollRun::STATUS_POSTED])->lockForUpdate()->first(['id']) !== null) {
+                throw new DomainException('This pay period is locked by a computing, pending approval, approved or posted payroll run.');
+            }
 
-        $run = DB::transaction(fn (): PayrollRun => PayrollRun::query()->create([
-            'pay_period_id' => $period->id,
-            'status' => count($employeeIds) === 0
-                ? PayrollRun::STATUS_COMPUTED
-                : PayrollRun::STATUS_COMPUTING,
-            'total_employees' => count($employeeIds),
-            'started_at' => now(),
-            'computed_at' => count($employeeIds) === 0 ? now() : null,
-        ]));
-
-        if (count($employeeIds) === 0) {
-            return $run;
-        }
-
-        $jobs = array_map(
-            static fn (int $profileId): ComputeEmployeePayslipJob => new ComputeEmployeePayslipJob(
-                payrollRunId: $run->id,
-                employeeProfileId: $profileId,
-            ),
-            $employeeIds,
-        );
-
-        Bus::batch($jobs)
-            ->name(sprintf('payroll-run-%d', $run->id))
-            ->then(function (Batch $batch) use ($run): void {
-                self::finalize($run);
-            })
-            ->catch(function (Batch $batch, Throwable $e) use ($run): void {
-                // A single job failure cancels the batch by default. Snap
-                // the run back to `draft` so the UI shows it didn't compute;
-                // an admin can re-run after addressing the underlying error.
-                $run->forceFill(['status' => PayrollRun::STATUS_DRAFT])->save();
-            })
-            ->dispatch();
-
-        return $run;
+            return $this->prepare->execute($locked);
+        });
     }
 
-    /**
-     * Roll up payslip totals onto the run and flip status to `computed`.
-     * Called from the batch's `then` callback once every per-employee job
-     * lands successfully.
-     */
-    public static function finalize(PayrollRun $run): void
+    public static function dispatch(PayrollRun $run): void
     {
-        $totals = $run->payslips()
-            ->selectRaw(
-                'COUNT(*) as employee_count, '.
-                'COALESCE(SUM(total_employee_deductions_centavos), 0) as ee, '.
-                'COALESCE(SUM(total_employer_contributions_centavos), 0) as er, '.
-                'COALESCE(SUM(net_pay_centavos), 0) as net'
-            )
-            ->first();
+        $revision = $run->calculation_revision;
+        $periodRevision = $run->pay_period_revision;
+        $employeeIds = array_keys($run->policy_snapshot['employee_results'] ?? []);
+        $jobs = array_map(static fn (int|string $id): ComputeEmployeePayslipJob => new ComputeEmployeePayslipJob($run->id, (int) $id, $revision, $periodRevision), $employeeIds);
+        try {
+            Bus::batch($jobs)->name("payroll-run-{$run->id}")
+                ->then(static function (Batch $batch) use ($run, $revision, $periodRevision): void {
+                    self::finalize($run, $revision, $periodRevision);
+                })
+                ->catch(static function (Batch $batch, Throwable $error) use ($run, $revision, $periodRevision): void {
+                    self::fail($run, $revision, $periodRevision);
+                })->dispatch();
+        } catch (Throwable $error) {
+            self::fail($run, $revision, $periodRevision);
+            report($error);
+        }
+    }
 
-        $run->forceFill([
-            'status' => PayrollRun::STATUS_COMPUTED,
-            'total_employees' => (int) ($totals?->employee_count ?? 0),
-            'total_employee_deductions_centavos' => (int) ($totals?->ee ?? 0),
-            'total_employer_contributions_centavos' => (int) ($totals?->er ?? 0),
-            'total_net_pay_centavos' => (int) ($totals?->net ?? 0),
-            'computed_at' => now(),
-        ])->save();
+    public static function finalize(PayrollRun $run, ?string $revision = null, ?int $periodRevision = null): void
+    {
+        if ($periodRevision === null) {
+            return;
+        }
+        DB::transaction(function () use ($run, $revision, $periodRevision): void {
+            $locked = app(LockPayrollRunAction::class)->execute($run);
+            if ($locked->status !== PayrollRun::STATUS_COMPUTING || $locked->calculation_revision !== $revision || $locked->pay_period_revision !== $periodRevision || ! $locked->isCurrentCalculation()) {
+                return;
+            }
+            $totals = DB::table('pas_payslips')->where('school_id', $locked->school_id)->where('payroll_run_id', $locked->id)->selectRaw('COUNT(*) as employee_count, COALESCE(SUM(total_employee_deductions_centavos), 0) as ee, COALESCE(SUM(total_employer_contributions_centavos), 0) as er, COALESCE(SUM(net_pay_centavos), 0) as net')->first() ?? throw new DomainException('Payroll totals could not be read.');
+            if ((int) ($totals->employee_count ?? 0) !== $locked->total_employees) {
+                $locked->forceFill(['status' => PayrollRun::STATUS_DRAFT, 'calculation_error' => 'The calculation is incomplete. Retry payroll calculation.'])->save();
+
+                return;
+            }
+            $locked->forceFill(['status' => PayrollRun::STATUS_COMPUTED, 'total_employee_deductions_centavos' => (int) $totals->ee, 'total_employer_contributions_centavos' => (int) $totals->er, 'total_net_pay_centavos' => (int) $totals->net, 'computed_at' => now(), 'calculation_error' => null])->save();
+        });
+    }
+
+    public static function fail(PayrollRun $run, ?string $revision = null, ?int $periodRevision = null): void
+    {
+        if ($periodRevision === null) {
+            return;
+        }
+        DB::transaction(function () use ($run, $revision, $periodRevision): void {
+            $locked = app(LockPayrollRunAction::class)->execute($run);
+            if ($locked->status === PayrollRun::STATUS_COMPUTING && $locked->calculation_revision === $revision && $locked->pay_period_revision === $periodRevision && $locked->isCurrentCalculation()) {
+                $locked->forceFill(['status' => PayrollRun::STATUS_DRAFT, 'calculation_error' => 'Payroll calculation failed. Retry after resolving the cause.'])->save();
+            }
+        });
     }
 }

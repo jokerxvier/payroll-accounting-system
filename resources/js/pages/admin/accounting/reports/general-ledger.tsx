@@ -3,6 +3,7 @@ import { AccountPicker } from '@/components/admin/account-picker';
 import { CutoverNote } from '@/components/admin/cutover-note';
 import { ReportExportMenu } from '@/components/admin/report-export-menu';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -123,7 +124,7 @@ export default function GeneralLedgerReport({
         <>
             <Head title="General ledger" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="FINANCIAL REPORTS"
                     title="General ledger"
@@ -403,7 +404,7 @@ export default function GeneralLedgerReport({
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
         </>
     );
 }

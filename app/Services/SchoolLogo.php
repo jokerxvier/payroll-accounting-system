@@ -114,7 +114,7 @@ final class SchoolLogo
     }
 
     /**
-     * Store a new logo and return its path, deleting whatever it replaces.
+     * Store a new logo and retain earlier files used by issued documents.
      *
      * The filename carries a content hash so a replacement always changes the
      * URL — otherwise a browser that cached the old one keeps showing it, and
@@ -132,30 +132,18 @@ final class SchoolLogo
 
         $path = sprintf('schools/%d/logo-%s.%s', $school->getKey(), $hash, $extension);
 
+        // Previous files remain available to archived email/browser copies.
         Storage::disk(self::DISK)->put($path, $file->getContent());
-
-        $this->deleteFile($school->logo_path);
 
         return $path;
     }
 
     /**
-     * Remove a school's logo entirely.
+     * Release the current logo; the caller clears its database pointer.
      */
     public function clear(School $school): void
     {
-        $this->deleteFile($school->logo_path);
-    }
-
-    /**
-     * Best-effort. A file already gone is the outcome we wanted.
-     */
-    private function deleteFile(?string $path): void
-    {
-        if ($path === null || $path === '') {
-            return;
-        }
-
-        Storage::disk(self::DISK)->delete($path);
+        // Keep content-addressed files used by already-issued documents and emails.
+        // The caller removes the organisation's current logo_path.
     }
 }

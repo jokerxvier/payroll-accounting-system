@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Services\Accounting;
 
 use App\Actions\Payments\MintInvoicePayToken;
+use App\Models\Pas\DocumentArchive;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\School;
+use App\Services\Documents\DocumentArchiveStore;
 use App\Services\SchoolLogo;
+use App\Support\CurrencyFormatter;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as PdfDocument;
 use DomainException;
-use Spatie\Multitenancy\Models\Tenant;
+use Illuminate\Http\Response;
 
 /**
  * One way to build the printable face of an invoice.
@@ -37,6 +40,7 @@ final class InvoicePdf
         private readonly SchoolLogo $logos,
         private readonly MintInvoicePayToken $tokens,
         private readonly InvoiceQrCode $qr,
+        private readonly DocumentArchiveStore $archives,
     ) {}
 
     /**
@@ -44,28 +48,89 @@ final class InvoicePdf
      */
     public function make(Invoice $invoice): PdfDocument
     {
-        $invoice->loadMissing([
-            'contact',
-            'lines.account:id,code,name',
-            'lines.taxRate:id,code,name,rate_bps,type',
-        ]);
+        if (! $invoice->isDraft()) {
+            $archive = $this->archive($invoice, true);
+            $html = $invoice->isVoided()
+                ? str_replace('<body>', '<body><p>VOID — this document is no longer valid.</p>', $archive->html)
+                : $archive->html;
 
-        $tenant = Tenant::current();
-        $school = $tenant instanceof School ? $tenant : null;
-
-        $payUrl = $this->payUrlFor($invoice, $school);
+            return Pdf::setOption(['isFontSubsettingEnabled' => true])->loadHTML($html)->setPaper('a4');
+        }
 
         return Pdf::setOption(['isFontSubsettingEnabled' => true])
-            ->loadView('invoices.pdf', [
-                'invoice' => $invoice,
-                'seller' => $tenant,
-                // A data URI: dompdf runs with enable_remote off and would
-                // refuse a URL silently, rendering nothing at all.
-                'logo' => $this->logos->dataUri($school),
-                'payUrl' => $payUrl,
-                'payQr' => $payUrl === null ? null : $this->qr->dataUri($payUrl),
-            ])
-            ->setPaper('a4', 'portrait');
+            ->loadView('invoices.pdf', $this->viewData($invoice))->setPaper('a4');
+    }
+
+    /** @return array<string, mixed> */
+    private function viewData(Invoice $invoice, bool $reconstructed = false): array
+    {
+        $school = $this->archives->assertTenant($invoice);
+        $invoice->loadMissing(['contact', 'lines.account:id,code,name', 'lines.taxRate:id,code,name,rate_bps,type']);
+        $payUrl = $this->payUrlFor($invoice, $school);
+
+        return [
+            'invoice' => $invoice,
+            'seller' => $school,
+            'logo' => $this->logos->dataUri($school),
+            'payUrl' => $payUrl,
+            'payQr' => $payUrl === null ? null : $this->qr->dataUri($payUrl),
+            'currency' => $invoice->currency ?? 'PHP',
+            'currencyDisplay' => CurrencyFormatter::display(),
+            'documentNotice' => $reconstructed
+                ? 'Reconstructed copy — the original issued appearance was not archived. Archived on '.now()->toDateString().'.'
+                : null,
+        ];
+    }
+
+    public function captureIssued(Invoice $invoice): void
+    {
+        if ($invoice->isDraft()) {
+            throw new DomainException('Only issued invoices can be archived.');
+        }
+
+        $this->archive($invoice, false);
+    }
+
+    private function archive(Invoice $invoice, bool $reconstructed): DocumentArchive
+    {
+        if ($archive = $this->archives->find($invoice)) {
+            return $archive;
+        }
+
+        $data = $this->viewData($invoice, $reconstructed);
+
+        return $this->archives->capture($invoice, view('invoices.pdf', $data)->render(),
+            $this->metadata($invoice), $data['currency'], $data['currencyDisplay'], $reconstructed);
+    }
+
+    /** @return array<string, mixed> */
+    public function metadata(Invoice $invoice): array
+    {
+        $school = $this->archives->assertTenant($invoice);
+        if (! $invoice->isDraft() && ($archive = $this->archives->find($invoice))) {
+            return $archive->metadata;
+        }
+
+        $invoice->loadMissing('contact');
+
+        // A screen read must not issue or reconstruct a document. The first PDF
+        // request explicitly labels and archives a missing legacy original.
+        return [
+            'school_name' => $school->registered_name ?: $school->name,
+            'school_email' => $school->email,
+            'logo_url' => $this->logos->absoluteUrl($school),
+            'payer_name' => $invoice->contact?->name,
+            'currency' => $invoice->currency ?? 'PHP',
+            'currency_display' => CurrencyFormatter::display(),
+        ];
+    }
+
+    public function download(Invoice $invoice): Response
+    {
+        return response($this->bytes($invoice), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.str_replace('"', '', $this->filename($invoice)).'"',
+        ]);
     }
 
     /**
@@ -122,7 +187,9 @@ final class InvoicePdf
      */
     public function bytes(Invoice $invoice): string
     {
-        return $this->make($invoice)->output();
+        return $invoice->isDraft()
+            ? $this->make($invoice)->output()
+            : $this->archives->bytes($this->archive($invoice, true), $invoice->isVoided());
     }
 
     /**

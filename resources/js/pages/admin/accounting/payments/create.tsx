@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { PaymentForm } from '@/components/admin/payment-form';
 import type { PaymentFormHandle } from '@/components/admin/payment-form';
 import { DemoFillButton } from '@/components/dev/demo-fill-button';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,7 +33,7 @@ export default function PaymentCreate({
         <>
             <Head title={title} />
 
-            <div className="mx-auto max-w-5xl space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={title}
@@ -61,13 +62,14 @@ export default function PaymentCreate({
                         </div>
                     }
                 />
-
-                <PaymentForm
-                    ref={formRef}
-                    mode={{ kind: 'create', type }}
-                    {...options}
-                />
-            </div>
+                <div className="flex w-full max-w-5xl min-w-0 flex-col gap-6">
+                    <PaymentForm
+                        ref={formRef}
+                        mode={{ kind: 'create', type }}
+                        {...options}
+                    />
+                </div>
+            </PageContainer>
         </>
     );
 }

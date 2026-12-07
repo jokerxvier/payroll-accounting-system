@@ -34,6 +34,8 @@ final readonly class GatewayEvent
         public ?string $paymentReference,
         /** Whether this delivery represents money actually received. */
         public bool $isPaid,
+        public ?string $currency = null,
+        public ?string $feeCurrency = null,
     ) {}
 
     /** What actually reaches the bank. */

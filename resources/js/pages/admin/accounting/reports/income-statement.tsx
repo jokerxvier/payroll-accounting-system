@@ -5,6 +5,7 @@ import { PrintButton } from '@/components/admin/print-button';
 import { ReportExportMenu } from '@/components/admin/report-export-menu';
 import { ReportRangeFilter } from '@/components/admin/report-range-filter';
 import { StatementTable } from '@/components/admin/statement-table';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,6 +19,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { CurrencyCode } from '@/contexts/currency-context';
 import { formatDate } from '@/lib/format-date';
 import {
     generalLedger,
@@ -115,7 +117,7 @@ export default function IncomeStatementReport({
         <>
             <Head title="Income statement" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="FINANCIAL REPORTS"
                     title="Income statement"
@@ -279,7 +281,7 @@ export default function IncomeStatementReport({
                             {formatDate(filters.to)}
                         </CardTitle>
                         <p className="text-xs text-muted-foreground">
-                            Amounts in Philippine pesos
+                            Amounts in <CurrencyCode />
                         </p>
                     </CardHeader>
                     <CardContent className="space-y-3">
@@ -320,7 +322,7 @@ export default function IncomeStatementReport({
                         )}
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
         </>
     );
 }

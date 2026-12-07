@@ -89,7 +89,7 @@ it('renders the index for super-admin and groups rows by contribution_code', fun
                 ->has('grouped.'.StatutoryContribution::CODE_BIR, 1)
                 ->has('recommendedCodes', 5)
                 ->has('algorithmOptions', 5)
-                ->where('can.modify', true),
+                ->where('can.modify', false),
         );
 });
 
@@ -105,7 +105,7 @@ it('renders an empty index when there are no rows', function () {
                 ->where('grouped', [])
                 ->has('recommendedCodes', 5)
                 ->has('algorithmOptions', 5)
-                ->where('can.modify', true),
+                ->where('can.modify', false),
         );
 });
 
@@ -151,9 +151,8 @@ it('decorates each grouped row with an is_editable boolean', function () {
 it('exposes can.modify=false for forbidden roles', function () {
     // The forbidden roles (auditor, employee) 403 on the index, so they never
     // see `can`. Sanity-check that `create` returns false for them via Gate.
-    // payroll-officer + hr now manage the catalog (see policy) so they're
-    // intentionally excluded from this matrix.
-    foreach (['auditor', 'employee'] as $roleName) {
+    // Tenant administrators and payroll staff retain read access only.
+    foreach (['super-admin', 'payroll-officer', 'hr', 'auditor', 'employee'] as $roleName) {
         $user = indexAuthAs($roleName);
         expect($user->can('create', StatutoryContribution::class))->toBeFalse();
     }

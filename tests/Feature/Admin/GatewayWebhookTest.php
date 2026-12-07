@@ -74,6 +74,7 @@ function paymongoBody(int $invoiceId, string $eventId = 'evt_1', int $gross = 11
                     'attributes' => [
                         'amount' => $gross,
                         'fee' => $fee,
+                        'currency' => 'PHP',
                         'metadata' => ['invoice_id' => (string) $invoiceId],
                     ],
                 ],
@@ -251,3 +252,13 @@ it('records a refund without posting anything', function (): void {
 it('refuses an unknown provider outright', function (): void {
     postWebhook('{}', 'irrelevant', 'someothergateway')->assertStatus(404);
 });
+
+it('records but never applies a paid event with missing or mismatched currency', function (?string $currency): void {
+    $payload = json_decode(paymongoBody($this->invoice->id), true, flags: JSON_THROW_ON_ERROR);
+    $payload['data']['attributes']['data']['attributes']['currency'] = $currency;
+    $body = json_encode($payload, JSON_THROW_ON_ERROR);
+    postWebhook($body, signPaymongo($body))->assertOk();
+    expect(Payment::query()->count())->toBe(0)
+        ->and($this->invoice->fresh()->amount_paid_centavos)->toBe(0)
+        ->and(GatewayWebhookEvent::query()->first()->status)->toBe(GatewayWebhookEvent::STATUS_FAILED);
+})->with([null, 'AED', 'USD']);

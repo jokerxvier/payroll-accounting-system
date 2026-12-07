@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\ValueObjects\Money;
 use Carbon\CarbonImmutable;
 use Database\Factories\Pas\EmployeeLoanFactory;
@@ -29,6 +30,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * `SELECT ... FOR UPDATE`. The `lock_version` column gives the persistence
  * path an optimistic-lock fallback.
  *
+ * @property string $currency
  * @property int $id
  * @property int $employee_profile_id
  * @property string $code
@@ -45,6 +47,7 @@ final class EmployeeLoan extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<EmployeeLoanFactory> */
     use HasFactory;
@@ -60,6 +63,7 @@ final class EmployeeLoan extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'employee_profile_id',
         'code',
         'principal_centavos',
@@ -130,7 +134,7 @@ final class EmployeeLoan extends Model
      */
     public function applyAmortization(Money $payment): Money
     {
-        $remaining = Money::fromCentavos($this->outstanding_balance_centavos);
+        $remaining = Money::fromCentavos($this->outstanding_balance_centavos, $this->currency);
 
         $applied = $payment->greaterThan($remaining) ? $remaining : $payment;
 

@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { RecurringInvoiceForm } from '@/components/admin/recurring-invoice-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { index as scheduleIndex } from '@/routes/admin/recurring-invoices';
@@ -18,7 +19,7 @@ export default function RecurringInvoiceEdit({ schedule, ...options }: Props) {
         <>
             <Head title={`Edit ${schedule.name}`} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title={schedule.name}
@@ -37,7 +38,7 @@ export default function RecurringInvoiceEdit({ schedule, ...options }: Props) {
                     mode={{ kind: 'edit', schedule }}
                     {...options}
                 />
-            </div>
+            </PageContainer>
         </>
     );
 }

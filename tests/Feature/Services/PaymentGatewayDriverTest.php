@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Pas\Contact;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\PaymentGatewaySetting;
+use App\Models\Pas\School;
 use App\Services\Payments\Data\CheckoutUrls;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Services\Payments\PayMongoGateway;
@@ -26,6 +27,7 @@ use Illuminate\Support\Facades\Http;
 
 beforeEach(function (): void {
     $this->setting = PaymentGatewaySetting::factory()->make([
+        'school_id' => School::current()->id,
         'secret_key' => 'sk_test_abcdef123456',
         'webhook_secret' => 'whsec_topsecret',
         'mode' => PaymentGatewaySetting::MODE_TEST,
@@ -153,6 +155,7 @@ it('normalises a paid PayMongo event, fee included', function (): void {
                     'attributes' => [
                         'amount' => 112_000,
                         'fee' => 2_800,
+                        'currency' => 'PHP',
                         'metadata' => ['invoice_id' => '42'],
                     ],
                 ],
@@ -178,7 +181,8 @@ it('normalises a paid Stripe event to the identical shape', function (): void {
             'amount_total' => 112_000,
             'payment_intent' => 'pi_abc',
             'metadata' => ['invoice_id' => '42'],
-            'balance_transaction' => ['fee' => 2_800],
+            'currency' => 'php',
+            'balance_transaction' => ['fee' => 2_800, 'currency' => 'php'],
         ]],
     ]);
 
@@ -284,4 +288,28 @@ it('treats a half-configured gateway as not set up', function (): void {
 
     expect(app(PaymentGatewayManager::class)->settingsFor('paymongo'))->toBeNull()
         ->and(app(PaymentGatewayManager::class)->usable())->toBeEmpty();
+});
+
+it('refuses non-PHP checkout before contacting a gateway', function (string $currency): void {
+    Http::fake();
+    $school = School::current();
+    $school->update(['base_currency' => $currency]);
+    $invoice = payableInvoice();
+    foreach ([paymongo(), stripe()] as $driver) {
+        expect(fn () => $driver->createCheckout($this->setting, $invoice, Money::fromCentavos(112_000, $currency), $this->urls))
+            ->toThrow(RuntimeException::class);
+    }
+    Http::assertNothingSent();
+})->with(['AED', 'USD']);
+
+it('preserves separate fee currency for validation before recording payments', function (): void {
+    $event = stripe()->parseEvent([
+        'id' => 'evt_fx', 'type' => 'payment_intent.succeeded',
+        'data' => ['object' => [
+            'id' => 'pi_fx', 'currency' => 'php', 'amount_received' => 10000,
+            'metadata' => ['invoice_id' => 1],
+            'balance_transaction' => ['fee' => 30, 'currency' => 'usd'],
+        ]],
+    ]);
+    expect($event->currency)->toBe('PHP')->and($event->feeCurrency)->toBe('USD');
 });

@@ -8,8 +8,10 @@ use App\Imports\OpeningBalanceImport;
 use App\Models\Pas\Contact;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\InvoiceLine;
+use App\Models\Pas\JournalEntry;
 use App\Models\Pas\School;
 use App\Services\Accounting\ControlAccountResolver;
+use App\Services\OrganisationCurrency;
 use App\ValueObjects\Money;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -86,7 +88,17 @@ final class RecordOpeningItems
 
         $this->assertNoExistingItems();
 
-        return DB::transaction(function () use ($items, $cutover, $actorUserId): EloquentCollection {
+        return DB::transaction(function () use ($items, $school, $actorUserId): EloquentCollection {
+            $school = OrganisationCurrency::lock($school->id);
+            $cutover = $this->assertBooksAreOpen($school);
+            $this->assertNoExistingItems();
+            $snapshots = JournalEntry::query()->where('school_id', $school->id)->openingBalance()->posted()
+                ->whereNull('reversed_at')->whereNull('reversal_of_entry_id')->whereDate('date', $cutover)
+                ->lockForUpdate()->get();
+            if ($snapshots->count() !== 1) {
+                throw new DomainException('A unique posted opening snapshot is required before recording opening documents.');
+            }
+            $snapshotId = $snapshots->firstOrFail()->id;
             /** @var EloquentCollection<int, Invoice> $recorded */
             $recorded = new EloquentCollection;
 
@@ -95,6 +107,7 @@ final class RecordOpeningItems
             // hundred-row import would otherwise re-query per line.
             $contacts = Contact::query()
                 ->whereKey(array_column($items, 'contact_id'))
+                ->lockForUpdate()
                 ->get()
                 ->keyBy('id');
 
@@ -111,7 +124,7 @@ final class RecordOpeningItems
                 }
 
                 $recorded->push(
-                    $this->record($item, $issueDate, $cutover, $contacts, $actorUserId)
+                    $this->record($item, $issueDate, $cutover, $contacts, $actorUserId, $snapshotId)
                 );
             }
 
@@ -138,6 +151,7 @@ final class RecordOpeningItems
         CarbonImmutable $cutover,
         EloquentCollection $contacts,
         int $actorUserId,
+        int $snapshotId,
     ): Invoice {
         $originalTotal = $item['total_centavos'];
         $collectedBefore = $item['amount_paid_centavos'];
@@ -195,6 +209,8 @@ final class RecordOpeningItems
             // Null for good — see the class docblock.
             'journal_entry_id' => null,
             'is_opening_item' => true,
+            'opening_effective_date' => $cutover,
+            'opening_journal_entry_id' => $snapshotId,
             // Stamped from the cutover, not from now(). The document was
             // approved and sent by whoever ran the client's previous books;
             // what these record is the date it entered these ones.
@@ -295,6 +311,7 @@ final class RecordOpeningItems
         // opened. Getting this wrong would refuse a perfectly good import.
         $cutover = School::query()
             ->whereKey($school->getKey())
+            ->when(DB::transactionLevel() > 0, fn ($query) => $query->lockForUpdate())
             ->value('books_opened_on');
 
         if ($cutover === null) {
@@ -318,7 +335,8 @@ final class RecordOpeningItems
      */
     private function assertNoExistingItems(): void
     {
-        $existing = Invoice::query()->openingItems()->count();
+        $existing = count(Invoice::query()->openingItems()
+            ->when(DB::transactionLevel() > 0, fn ($query) => $query->lockForUpdate())->get(['id'])->all());
 
         if ($existing > 0) {
             throw new DomainException(sprintf(

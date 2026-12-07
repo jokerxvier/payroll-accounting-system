@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { JournalEntryForm } from '@/components/admin/journal-entry-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { index as journalIndex } from '@/routes/admin/journal-entries';
@@ -16,7 +17,7 @@ export default function JournalEdit({ entry, accountOptions }: Props) {
         <>
             <Head title="Edit journal entry" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Edit draft entry"
@@ -35,7 +36,7 @@ export default function JournalEdit({ entry, accountOptions }: Props) {
                     mode={{ kind: 'edit', entry }}
                     accountOptions={accountOptions}
                 />
-            </div>
+            </PageContainer>
         </>
     );
 }

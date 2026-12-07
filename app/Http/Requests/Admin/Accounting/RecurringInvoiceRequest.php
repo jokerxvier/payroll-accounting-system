@@ -60,6 +60,7 @@ final class RecurringInvoiceRequest extends FormRequest
             'terms' => ['nullable', 'string', 'max:2000'],
 
             'frequency' => ['required', Rule::in(RecurringInvoice::FREQUENCIES)],
+            'interval_months' => ['exclude_unless:frequency,custom', 'required', 'integer', 'min:1', 'max:'.RecurringInvoice::MAX_INTERVAL_MONTHS],
             'day_of_month' => ['required', 'integer', 'min:1', 'max:31'],
             'starts_on' => ['required', 'date'],
             'ends_on' => ['nullable', 'date', 'after_or_equal:starts_on'],

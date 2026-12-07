@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin\Accounting;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Accounting\ContactOverviewRequest;
 use App\Http\Requests\Admin\Accounting\ContactRequest;
 use App\Models\Pas\ChartOfAccount;
 use App\Models\Pas\Contact;
 use App\Models\Pas\Invoice;
 use App\Models\Pas\Payment;
+use App\Models\Pas\School;
+use App\Models\User;
+use App\Services\Accounting\ContactOverviewService;
+use App\Support\ContactReturnUrl;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,6 +40,16 @@ use Inertia\Response;
 final class ContactController extends Controller
 {
     private const PER_PAGE = 25;
+
+    public function show(ContactOverviewRequest $request, Contact $contact, ContactOverviewService $overview): Response
+    {
+        abort_unless(School::current()?->id === $contact->school_id, 404);
+        Gate::authorize('view', $contact);
+        $user = $request->user();
+        abort_unless($user instanceof User, 403);
+
+        return Inertia::render('admin/accounting/contacts/show', $overview->build($contact, $request->validated(), $user));
+    }
 
     public function index(Request $request): Response
     {
@@ -98,7 +113,7 @@ final class ContactController extends Controller
         DB::transaction(fn () => $contact->update($data));
 
         return redirect()
-            ->route('admin.contacts.index')
+            ->to(ContactReturnUrl::resolve($request->headers->get('referer'), $contact->id, $request->getHost()))
             ->with('success', "Contact '{$contact->name}' updated.");
     }
 

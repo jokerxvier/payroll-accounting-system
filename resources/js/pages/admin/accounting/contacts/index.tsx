@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { ContactEditSheet } from '@/components/admin/contact-edit-sheet';
 import { EmptyState } from '@/components/empty-state';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
     AlertDialog,
@@ -46,7 +47,9 @@ import { useTableFilters } from '@/hooks/use-table-filters';
 import {
     destroy as contactsDestroy,
     index as contactsIndex,
+    show as contactsShow,
 } from '@/routes/admin/contacts';
+import { index as contactStatements } from '@/routes/admin/reports/contact-statements';
 import type { ContactIndexProps, ContactRow } from '@/types';
 
 const ALL = 'all';
@@ -150,7 +153,7 @@ export default function ContactsIndex({
         <>
             <Head title="Contacts" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Contacts"
@@ -305,7 +308,81 @@ export default function ContactsIndex({
                                                     {row.code}
                                                 </TableCell>
                                                 <TableCell className="font-medium">
-                                                    {row.name}
+                                                    <Link
+                                                        className="text-primary hover:underline"
+                                                        href={
+                                                            contactsShow(
+                                                                row.id,
+                                                                {
+                                                                    query: {
+                                                                        return_to:
+                                                                            contactsIndex(
+                                                                                {
+                                                                                    query: {
+                                                                                        ...(current.search
+                                                                                            ? {
+                                                                                                  search: current.search,
+                                                                                              }
+                                                                                            : {}),
+                                                                                        ...(current.role
+                                                                                            ? {
+                                                                                                  role: current.role,
+                                                                                              }
+                                                                                            : {}),
+                                                                                        page: contacts.current_page,
+                                                                                    },
+                                                                                },
+                                                                            )
+                                                                                .url,
+                                                                    },
+                                                                },
+                                                            ).url
+                                                        }
+                                                    >
+                                                        {row.name}
+                                                    </Link>
+                                                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs font-normal">
+                                                        {row.is_customer && (
+                                                            <Link
+                                                                className="text-primary hover:underline"
+                                                                href={
+                                                                    contactStatements(
+                                                                        {
+                                                                            query: {
+                                                                                contact_id:
+                                                                                    row.id,
+                                                                                type: 'customer',
+                                                                            },
+                                                                        },
+                                                                    ).url
+                                                                }
+                                                                aria-label={`Customer statement for ${row.name}`}
+                                                            >
+                                                                Customer
+                                                                statement
+                                                            </Link>
+                                                        )}
+                                                        {row.is_supplier && (
+                                                            <Link
+                                                                className="text-primary hover:underline"
+                                                                href={
+                                                                    contactStatements(
+                                                                        {
+                                                                            query: {
+                                                                                contact_id:
+                                                                                    row.id,
+                                                                                type: 'supplier',
+                                                                            },
+                                                                        },
+                                                                    ).url
+                                                                }
+                                                                aria-label={`Supplier statement for ${row.name}`}
+                                                            >
+                                                                Supplier
+                                                                statement
+                                                            </Link>
+                                                        )}
+                                                    </div>
                                                 </TableCell>
                                                 <TableCell>
                                                     <RoleBadges row={row} />
@@ -399,7 +476,7 @@ export default function ContactsIndex({
                         </Button>
                     </div>
                 ) : null}
-            </div>
+            </PageContainer>
 
             <ContactEditSheet
                 open={sheetOpen}

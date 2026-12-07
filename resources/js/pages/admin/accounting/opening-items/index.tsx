@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +28,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { CurrencyCode } from '@/contexts/currency-context';
 import { cn } from '@/lib/utils';
 import type {
     OpeningItemPageProps,
@@ -92,7 +94,7 @@ export default function OpeningItemsIndex({
         <>
             <Head title="Opening items" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
                     title="Opening items"
@@ -167,10 +169,10 @@ export default function OpeningItemsIndex({
                         <p className="text-sm text-muted-foreground">
                             The template lists your contacts so the names match
                             what this system already knows. Enter one row per
-                            unpaid document, with figures in pesos — 1,234.56,
-                            not 123456 — and its own original number. A document
-                            that was settled before you moved is not an open
-                            item; leave it in the old system.
+                            unpaid document, with figures in <CurrencyCode /> —
+                            1,234.56, not 123456 — and its own original number.
+                            A document that was settled before you moved is not
+                            an open item; leave it in the old system.
                         </p>
                         <Button variant="outline" asChild>
                             <a href={TEMPLATE_URL}>
@@ -354,7 +356,7 @@ export default function OpeningItemsIndex({
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
         </>
     );
 }

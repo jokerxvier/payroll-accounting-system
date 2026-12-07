@@ -9,7 +9,9 @@ import { PercentageWithCapForm } from '@/components/admin/contribution-table-for
 import { SalaryBandForm } from '@/components/admin/contribution-table-forms/salary-band-form';
 import { TieredPercentageForm } from '@/components/admin/contribution-table-forms/tiered-percentage-form';
 import InputError from '@/components/input-error';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { RecordCurrency } from '@/components/record-currency';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -112,7 +114,15 @@ function algorithmLabel(algorithm: string): string {
         : algorithm;
 }
 
-export default function ContributionTablesCreate({
+export default function ContributionTablesCreate(props: Props) {
+    return (
+        <RecordCurrency currency="PHP" display="code">
+            <ContributionTablesCreateContent {...props} />
+        </RecordCurrency>
+    );
+}
+
+function ContributionTablesCreateContent({
     recommendedCodes,
     algorithmOptions,
     cloneSource = null,
@@ -208,7 +218,7 @@ export default function ContributionTablesCreate({
         <>
             <Head title="Add Contribution Version" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ADMIN"
                     title="Add a new version"
@@ -520,7 +530,7 @@ export default function ContributionTablesCreate({
                         </Button>
                     </div>
                 </form>
-            </div>
+            </PageContainer>
         </>
     );
 }

@@ -85,7 +85,7 @@ it('platform admin can log in via the payroll-native fallback', function (): voi
     ]);
 
     $this->assertAuthenticated();
-    $response->assertRedirect(route('dashboard', absolute: false));
+    $response->assertRedirect(route('workspaces.index', absolute: false));
 
     $user = User::query()->where('email', 'admin@payroll.test')->first();
     expect($user)->not->toBeNull();

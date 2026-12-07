@@ -28,6 +28,7 @@ import {
     SheetHeader,
     SheetTitle,
 } from '@/components/ui/sheet';
+import { CurrencyCode } from '@/contexts/currency-context';
 import type {
     AllowanceRef,
     EmployeeAllowanceRow,
@@ -255,7 +256,7 @@ export function AllowanceEditSheet({
                                     aria-hidden="true"
                                     className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
                                 >
-                                    ₱
+                                    <CurrencyCode />
                                 </span>
                                 <Input
                                     id="amount_centavos"
@@ -278,7 +279,7 @@ export function AllowanceEditSheet({
                                         );
                                     }}
                                     placeholder="e.g. 2000.00"
-                                    className="pl-7 text-right tabular-nums"
+                                    className="pl-12 text-right tabular-nums"
                                 />
                             </div>
                             <InputError message={form.errors.amount_centavos} />

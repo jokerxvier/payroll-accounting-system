@@ -122,6 +122,24 @@ it('advances a year at a time when annual', function () {
     expect($s->issueDateForPeriod(1)->toDateString())->toBe('2027-06-01');
 });
 
+it('supports anchored semiannual and custom month intervals', function (string $frequency, ?int $interval, string $start, int $day, array $dates): void {
+    $s = schedule(['frequency' => $frequency, 'interval_months' => $interval, 'starts_on' => CarbonImmutable::parse($start), 'day_of_month' => $day]);
+    foreach ($dates as $index => $date) {
+        expect($s->issueDateForPeriod($index)->toDateString())->toBe($date);
+    }
+})->with([
+    ['semiannually', null, '2027-08-31', 31, ['2027-08-31', '2028-02-29', '2028-08-31', '2029-02-28']],
+    ['custom', 2, '2027-12-31', 31, ['2027-12-31', '2028-02-29', '2028-04-30', '2028-06-30']],
+    ['custom', 5, '2026-08-20', 5, ['2027-01-05', '2027-06-05', '2027-11-05']],
+    ['custom', 1, '2027-01-31', 31, ['2027-01-31', '2027-02-28', '2027-03-31']],
+    ['custom', 120, '2026-01-31', 31, ['2026-01-31', '2036-01-31']],
+]);
+
+it('refuses invalid custom cadence instead of silently billing monthly', function (?int $interval): void {
+    $s = schedule(['frequency' => 'custom', 'interval_months' => $interval]);
+    expect(fn () => $s->issueDateForPeriod(1))->toThrow(DomainException::class);
+})->with([null, 0, -1, 121]);
+
 it('keys monthly and quarterly periods by year and month', function () {
     $s = schedule();
 

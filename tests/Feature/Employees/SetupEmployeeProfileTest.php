@@ -206,13 +206,13 @@ it('forbids the employee role on setup', function (): void {
 });
 
 it('auto-fills school_id from the current tenant on setup', function (): void {
-    $user = authSetupAs('super-admin');
     $staffId = firstAllowlistedStaffId();
 
     // Switch to a freshly-created tenant before posting so the
     // BelongsToTenant trait fills its school_id, not the default's.
     $other = School::factory()->create(['slug' => 'setup-other']);
     $other->makeCurrent();
+    $user = authSetupAs('super-admin');
 
     $this->actingAs($user)
         ->from('/employees')

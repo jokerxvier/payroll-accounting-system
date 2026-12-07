@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
+use Spatie\Multitenancy\Models\Tenant;
 
 uses(RefreshDatabase::class);
 
@@ -135,6 +136,7 @@ it('confirm applies non-error rows in a transaction and writes a composite audit
     $token = (string) Str::uuid();
     session([
         'employee_bulk_import.token' => $token,
+        'employee_bulk_import.school_id' => Tenant::current()?->getKey(),
         'employee_bulk_import.parsed' => [
             [
                 'row_number' => 2,

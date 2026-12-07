@@ -84,6 +84,22 @@ function renderIndex(overrides: Partial<InvoiceIndexProps['filters']> = {}) {
 }
 
 describe('searching', () => {
+    it('labels cash and credit separately for sales invoices', () => {
+        renderIndex();
+        expect(
+            screen.getByRole('columnheader', { name: 'Cash paid' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('columnheader', { name: 'Credit applied' }),
+        ).toBeInTheDocument();
+    });
+
+    it('keeps customer credit out of the supplier bill list', () => {
+        renderIndex({ type: 'purchase' });
+        expect(
+            screen.queryByRole('columnheader', { name: 'Credit applied' }),
+        ).not.toBeInTheDocument();
+    });
     it('visits with the typed term, debounced', async () => {
         // The hook waits 300ms, so a burst of keystrokes is one request
         // rather than one per character.

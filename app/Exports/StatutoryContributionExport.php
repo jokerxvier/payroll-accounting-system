@@ -32,6 +32,7 @@ final class StatutoryContributionExport implements FromCollection, ShouldAutoSiz
         return [
             'id',
             'contribution_code',
+            'currency',
             'label',
             'algorithm',
             'applies_to',
@@ -54,6 +55,7 @@ final class StatutoryContributionExport implements FromCollection, ShouldAutoSiz
             ->map(fn (StatutoryContribution $row): array => [
                 'id' => $row->id,
                 'contribution_code' => $row->contribution_code,
+                'currency' => 'PHP',
                 'label' => $row->label,
                 'algorithm' => $row->algorithm,
                 'applies_to' => $row->applies_to,

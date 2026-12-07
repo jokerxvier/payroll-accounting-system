@@ -12,6 +12,7 @@ import {
 import { ReportRangeFilter } from '@/components/admin/report-range-filter';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { StatCard } from '@/components/stat-card';
 import {
@@ -26,7 +27,7 @@ import {
     ChartContainer,
     ChartTooltip,
 } from '@/components/ui/chart';
-import { formatMoney, formatMoneyCompact } from '@/lib/format-money';
+import { useMoneyFormatter } from '@/hooks/use-money-formatter';
 import { accountingDashboard } from '@/routes/admin/reports';
 import type { AccountingDashboardPageProps, DashboardPreset } from '@/types';
 
@@ -48,6 +49,7 @@ export default function AccountingDashboard({
     summary,
     monthlySeries,
 }: AccountingDashboardPageProps) {
+    const { formatMoney, formatMoneyCompact } = useMoneyFormatter();
     const form = useForm({
         preset: filters.preset,
         from: filters.from,
@@ -76,7 +78,7 @@ export default function AccountingDashboard({
         <>
             <Head title="Accounting dashboard" />
 
-            <div className="mx-auto max-w-screen-2xl space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="FINANCIAL REPORTS"
                     title="Accounting dashboard"
@@ -341,7 +343,7 @@ export default function AccountingDashboard({
                         )}
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
         </>
     );
 }

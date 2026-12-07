@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Exports;
 
 use App\Models\Pas\ChartOfAccount;
+use App\Support\CurrencyFormatter;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithProperties;
+use Maatwebsite\Excel\Concerns\WithTitle;
 
 /**
  * The cutover worksheet: one row per account that can hold an opening
@@ -29,7 +32,7 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
  * 123456 invites exactly the error this import exists to avoid. The request
  * converts on the way in.
  */
-final class OpeningBalanceTemplateExport implements FromCollection, ShouldAutoSize, WithHeadings
+final class OpeningBalanceTemplateExport implements FromCollection, ShouldAutoSize, WithHeadings, WithProperties, WithTitle
 {
     /**
      * @return array<int, string>
@@ -74,5 +77,16 @@ final class OpeningBalanceTemplateExport implements FromCollection, ShouldAutoSi
             'opening_debit' => null,
             'opening_credit' => null,
         ];
+    }
+
+    /** @return array<string, string> */
+    public function properties(): array
+    {
+        return ['description' => 'Currency: '.CurrencyFormatter::code().'. Amounts are in major currency units.'];
+    }
+
+    public function title(): string
+    {
+        return 'Amounts ('.CurrencyFormatter::code().')';
     }
 }

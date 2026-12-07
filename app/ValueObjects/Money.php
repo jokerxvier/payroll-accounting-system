@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace App\ValueObjects;
 
+use App\Support\CurrencyFormatter;
 use DivisionByZeroError;
 use InvalidArgumentException;
 use Stringable;
 
 /**
  * Immutable money value object that stores amounts as integer centavos
- * (1/100 of one Philippine peso). Currency is implicit PHP for v1; an
- * ISO 4217 dimension can be added later without breaking callers.
+ * (1/100 of a supported two-decimal currency). Currency is retained through arithmetic;
+ * factories default to the active organisation, or PHP outside a tenant.
  *
  * Every operation returns a NEW instance — `Money` is referentially
  * transparent and safe to share across threads/requests. Construction
@@ -28,6 +29,7 @@ final readonly class Money implements Stringable
 {
     private function __construct(
         private int $cents,
+        private string $currency,
     ) {}
 
     /**
@@ -36,9 +38,12 @@ final readonly class Money implements Stringable
      * Negative values are allowed (used to represent debits / refunds
      * / reversing entries).
      */
-    public static function fromCentavos(int $cents): self
+    public static function fromCentavos(int $cents, ?string $currency = null): self
     {
-        return new self($cents);
+        $currency ??= CurrencyFormatter::code();
+        CurrencyFormatter::assertSupported($currency);
+
+        return new self($cents, $currency);
     }
 
     /**
@@ -55,7 +60,7 @@ final readonly class Money implements Stringable
      * @throws InvalidArgumentException When the input is malformed or
      *                                  contains fractional centavos.
      */
-    public static function fromDecimalString(string $decimal): self
+    public static function fromDecimalString(string $decimal, ?string $currency = null): self
     {
         if ($decimal === '') {
             throw new InvalidArgumentException(
@@ -83,15 +88,15 @@ final readonly class Money implements Stringable
 
         $cents = $sign * ((int) $whole * 100 + (int) $fraction);
 
-        return new self($cents);
+        return self::fromCentavos($cents, $currency);
     }
 
     /**
      * Convenience factory for a zero amount.
      */
-    public static function zero(): self
+    public static function zero(?string $currency = null): self
     {
-        return new self(0);
+        return self::fromCentavos(0, $currency);
     }
 
     /**
@@ -99,7 +104,9 @@ final readonly class Money implements Stringable
      */
     public function plus(self $other): self
     {
-        return new self($this->cents + $other->cents);
+        $this->assertSameCurrency($other);
+
+        return new self($this->cents + $other->cents, $this->currency);
     }
 
     /**
@@ -107,7 +114,9 @@ final readonly class Money implements Stringable
      */
     public function minus(self $other): self
     {
-        return new self($this->cents - $other->cents);
+        $this->assertSameCurrency($other);
+
+        return new self($this->cents - $other->cents, $this->currency);
     }
 
     /**
@@ -117,7 +126,7 @@ final readonly class Money implements Stringable
      */
     public function times(int $multiplier): self
     {
-        return new self($this->cents * $multiplier);
+        return new self($this->cents * $multiplier, $this->currency);
     }
 
     /**
@@ -141,7 +150,7 @@ final readonly class Money implements Stringable
         $remainder = $this->cents % $divisor;
 
         if ($remainder === 0) {
-            return new self($quotient);
+            return new self($quotient, $this->currency);
         }
 
         // Compare 2 * |remainder| against |divisor| to detect the
@@ -154,20 +163,20 @@ final readonly class Money implements Stringable
         if ($twiceRemainder < $absDivisor) {
             // Strictly less than half — truncation toward zero is the
             // correct nearest integer; intdiv() already gave us that.
-            return new self($quotient);
+            return new self($quotient, $this->currency);
         }
 
         if ($twiceRemainder > $absDivisor) {
             // Strictly more than half — round away from zero.
-            return new self($quotient + $sign);
+            return new self($quotient + $sign, $this->currency);
         }
 
         // Exactly halfway — round to the nearest even integer.
         if ($quotient % 2 === 0) {
-            return new self($quotient);
+            return new self($quotient, $this->currency);
         }
 
-        return new self($quotient + $sign);
+        return new self($quotient + $sign, $this->currency);
     }
 
     /**
@@ -229,6 +238,8 @@ final readonly class Money implements Stringable
      */
     public function equals(self $other): bool
     {
+        $this->assertSameCurrency($other);
+
         return $this->cents === $other->cents;
     }
 
@@ -237,6 +248,8 @@ final readonly class Money implements Stringable
      */
     public function lessThan(self $other): bool
     {
+        $this->assertSameCurrency($other);
+
         return $this->cents < $other->cents;
     }
 
@@ -245,6 +258,8 @@ final readonly class Money implements Stringable
      */
     public function lessThanOrEqual(self $other): bool
     {
+        $this->assertSameCurrency($other);
+
         return $this->cents <= $other->cents;
     }
 
@@ -253,6 +268,8 @@ final readonly class Money implements Stringable
      */
     public function greaterThan(self $other): bool
     {
+        $this->assertSameCurrency($other);
+
         return $this->cents > $other->cents;
     }
 
@@ -261,7 +278,21 @@ final readonly class Money implements Stringable
      */
     public function greaterThanOrEqual(self $other): bool
     {
+        $this->assertSameCurrency($other);
+
         return $this->cents >= $other->cents;
+    }
+
+    public function currency(): string
+    {
+        return $this->currency;
+    }
+
+    private function assertSameCurrency(self $other): void
+    {
+        if ($this->currency !== $other->currency) {
+            throw new InvalidArgumentException('Amounts in different currencies cannot be combined or compared.');
+        }
     }
 
     /**

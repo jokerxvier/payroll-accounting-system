@@ -13,7 +13,12 @@ import type {
 } from './invoice';
 import type { Paginator } from './pagination';
 
-export type RecurringFrequency = 'monthly' | 'quarterly' | 'annually';
+export type RecurringFrequency =
+    | 'monthly'
+    | 'quarterly'
+    | 'semiannually'
+    | 'annually'
+    | 'custom';
 
 /** A template line. No net or tax: those are computed when an invoice is raised. */
 export interface RecurringInvoiceLineDraft {
@@ -33,6 +38,7 @@ export interface RecurringInvoiceRow {
     contact_name: string | null;
     student_name: string | null;
     frequency: RecurringFrequency;
+    interval_months: number | null;
     day_of_month: number;
     next_run_on: string;
     ends_on: string | null;
@@ -63,6 +69,8 @@ export interface RecurringInvoiceEditable {
     notes: string | null;
     terms: string | null;
     frequency: RecurringFrequency;
+    interval_months: number | null;
+    cadence_locked: boolean;
     day_of_month: number;
     starts_on: string;
     ends_on: string | null;
@@ -89,5 +97,16 @@ export interface RecurringInvoiceIndexProps {
 export const RECURRING_FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
     monthly: 'Monthly',
     quarterly: 'Quarterly',
+    semiannually: 'Semiannual (every 6 months)',
     annually: 'Annually',
+    custom: 'Custom months',
 };
+
+export function recurringFrequencyLabel(
+    frequency: RecurringFrequency,
+    intervalMonths: number | null,
+): string {
+    return frequency === 'custom'
+        ? `Every ${intervalMonths ?? '—'} ${intervalMonths === 1 ? 'month' : 'months'}`
+        : RECURRING_FREQUENCY_LABELS[frequency];
+}

@@ -6,8 +6,10 @@
      grouped rows break both. --}}
 @php
     /** @var \Illuminate\Support\Collection<int, \App\Models\Pas\JournalEntry> $entries */
-    $peso = static fn (int $centavos): string => '₱'.number_format($centavos / 100, 2);
-    $cell = static fn (int $centavos): string => $centavos === 0 ? '' : '₱'.number_format($centavos / 100, 2);
+    $currency = $currency ?? \App\Support\CurrencyFormatter::code();
+    $currencyDisplay = $currencyDisplay ?? \App\Support\CurrencyFormatter::display();
+    $peso = static fn (int $centavos): string => \App\Support\CurrencyFormatter::format($centavos, $currency, $currencyDisplay);
+    $cell = static fn (int $centavos): string => $centavos === 0 ? '' : $peso($centavos);
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -17,6 +19,7 @@
     @include('reports.partials.pdf-styles')
 </head>
 <body>
+<p>Currency: {{ \App\Support\CurrencyFormatter::code() }}</p>
 <div class="doc">
     <p class="eyebrow">Financial report</p>
     <h1>Journal report</h1>

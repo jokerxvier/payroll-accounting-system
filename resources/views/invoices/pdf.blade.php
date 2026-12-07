@@ -19,7 +19,9 @@
      software may assume. --}}
 @php
     /** Centavos → peso string with thousands separators. */
-    $peso = static fn (int $centavos): string => '₱'.number_format($centavos / 100, 2);
+    $currency = $currency ?? \App\Support\CurrencyFormatter::code();
+    $currencyDisplay = $currencyDisplay ?? \App\Support\CurrencyFormatter::display();
+    $peso = static fn (int $centavos): string => \App\Support\CurrencyFormatter::format($centavos, $currency, $currencyDisplay);
 
     /** Trailing zeros off a decimal(12,4) quantity: 2.5000 → 2.5, 1.0000 → 1. */
     $qty = static function (string $quantity): string {
@@ -177,6 +179,10 @@
     </style>
 </head>
 <body>
+<p>Currency: {{ $currency }}</p>
+@if (!empty($documentNotice))
+    <p class="notice">{{ $documentNotice }}</p>
+@endif
 
 {{-- ── Masthead ────────────────────────────────────────────────── --}}
 <table class="masthead">

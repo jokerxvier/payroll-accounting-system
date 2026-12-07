@@ -1,6 +1,8 @@
 import { Head, useForm } from '@inertiajs/react';
 import { FileSpreadsheet } from 'lucide-react';
 import { ReportExportMenu } from '@/components/admin/report-export-menu';
+import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -43,13 +45,8 @@ interface Props {
     totals: SummaryTotals;
 }
 
-function formatCurrency(centavos: number): string {
-    return new Intl.NumberFormat('en-PH', {
-        style: 'currency',
-        currency: 'PHP',
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    }).format(centavos / 100);
+function formatCurrency(centavos: number) {
+    return <Money amount={centavos / 100} signed className="text-inherit" />;
 }
 
 export default function PayrollSummaryReport({ filters, rows, totals }: Props) {
@@ -69,7 +66,7 @@ export default function PayrollSummaryReport({ filters, rows, totals }: Props) {
         <>
             <Head title="Payroll summary report" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="REPORTS"
                     title="Payroll summary"
@@ -249,7 +246,7 @@ export default function PayrollSummaryReport({ filters, rows, totals }: Props) {
                         </div>
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
         </>
     );
 }

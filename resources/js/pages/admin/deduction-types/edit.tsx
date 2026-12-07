@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { DeductionTypeForm } from '@/components/admin/deduction-type-form';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { index as deductionTypesIndex } from '@/routes/admin/deduction-types';
@@ -15,7 +16,7 @@ export default function DeductionTypesEdit({ deductionType }: Props) {
         <>
             <Head title={`Edit ${deductionType.code}`} />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ADMIN"
                     title={`Edit '${deductionType.code}'`}
@@ -31,7 +32,7 @@ export default function DeductionTypesEdit({ deductionType }: Props) {
                 />
 
                 <DeductionTypeForm mode={{ kind: 'edit', deductionType }} />
-            </div>
+            </PageContainer>
         </>
     );
 }

@@ -2,6 +2,8 @@ import { Head, Link, router } from '@inertiajs/react';
 import {
     Archive,
     Ban,
+    CalendarDays,
+    CheckCircle2,
     ChevronDown,
     ChevronRight,
     Download,
@@ -9,11 +11,17 @@ import {
     Loader2,
     Lock,
     ReceiptText,
+    RotateCcw,
+    Send,
     Trash2,
 } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
+import { Money } from '@/components/money';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { RecordCurrency } from '@/components/record-currency';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -37,11 +45,18 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { formatDate } from '@/lib/format-date';
 import { show as journalShow } from '@/routes/admin/journal-entries';
+import { index as payPeriodsIndex } from '@/routes/admin/pay-periods';
 import {
+    approve as payrollRunsApprove,
     destroy as payrollRunsDestroy,
     index as payrollRunsIndex,
+    post as payrollRunsPost,
+    recalculate as payrollRunsRecalculate,
     show as payrollRunsShow,
+    submit as payrollRunsSubmit,
+    voidMethod as payrollRunsVoid,
 } from '@/routes/admin/payroll-runs';
 import {
     build as bulkPdfsBuild,
@@ -64,9 +79,10 @@ interface Props {
     payslips: Paginator<PayslipSummary>;
     progress: PayrollRunProgress;
     can: PayrollRunCanFlags;
+    approval_blocked_reason?: string | null;
 }
 
-type DialogKind = 'submit' | 'approve' | 'post' | 'void' | null;
+type DialogKind = 'submit' | 'approve' | 'post' | 'void' | 'recalculate' | null;
 
 interface DialogConfig {
     title: string;
@@ -80,18 +96,18 @@ const DIALOGS: Record<Exclude<DialogKind, null>, DialogConfig> = {
     submit: {
         title: 'Submit run for approval?',
         description:
-            'The run will move to Pending approval. An approver can then sign off or void it.',
+            'The run will move to Pending approval. Another authorised approver must review and approve it. A school admin can void it if needed.',
         confirmLabel: 'Submit for approval',
         confirmVariant: 'default',
-        path: (id) => `/admin/payroll-runs/${id}/submit`,
+        path: (id) => payrollRunsSubmit(id).url,
     },
     approve: {
         title: 'Approve this payroll run?',
         description:
-            'Approving locks the run. You can still void it, but you will need to re-run on a new period if you need to recompute.',
+            'Approving locks these calculations and the period dates. Review the current payslips before approving.',
         confirmLabel: 'Approve',
         confirmVariant: 'default',
-        path: (id) => `/admin/payroll-runs/${id}/approve`,
+        path: (id) => payrollRunsApprove(id).url,
     },
     post: {
         title: 'Post this payroll run?',
@@ -99,7 +115,7 @@ const DIALOGS: Record<Exclude<DialogKind, null>, DialogConfig> = {
             'Posting is the final state. After posting, this run cannot be edited or voided. Continue?',
         confirmLabel: 'Post run',
         confirmVariant: 'default',
-        path: (id) => `/admin/payroll-runs/${id}/post`,
+        path: (id) => payrollRunsPost(id).url,
     },
     void: {
         title: 'Void this payroll run?',
@@ -107,7 +123,15 @@ const DIALOGS: Record<Exclude<DialogKind, null>, DialogConfig> = {
             'Voiding marks the run as inactive. Payslip rows stay visible for audit. The pay period will be available for a new run after voiding.',
         confirmLabel: 'Void run',
         confirmVariant: 'destructive',
-        path: (id) => `/admin/payroll-runs/${id}/void`,
+        path: (id) => payrollRunsVoid(id).url,
+    },
+    recalculate: {
+        title: 'Recalculate this payroll run?',
+        description:
+            'Recalculation uses current active employees, salaries, allowances, deductions and rules for this period. Amounts may change. Approval, posting and downloads stay unavailable until it finishes successfully.',
+        confirmLabel: 'Recalculate run',
+        confirmVariant: 'default',
+        path: (id) => payrollRunsRecalculate(id).url,
     },
 };
 
@@ -124,11 +148,8 @@ const STATUS_VARIANT: Record<
     voided: 'destructive',
 };
 
-function formatCurrency(centavos: number): string {
-    return new Intl.NumberFormat('en-PH', {
-        style: 'currency',
-        currency: 'PHP',
-    }).format(centavos / 100);
+function formatCurrency(centavos: number) {
+    return <Money amount={centavos / 100} signed className="text-inherit" />;
 }
 
 function formatDateTime(iso: string | null): string {
@@ -145,14 +166,41 @@ function formatDateTime(iso: string | null): string {
     });
 }
 
-export default function PayrollRunShow({
+export default function PayrollRunShow(props: Props) {
+    return (
+        <RecordCurrency
+            currency={props.run.currency}
+            display={props.run.currency_display}
+        >
+            <PayrollRunShowContent {...props} />
+        </RecordCurrency>
+    );
+}
+
+function PayrollRunShowContent({
     run,
     payslips,
     progress,
     can,
+    approval_blocked_reason,
 }: Props) {
     const [dialog, setDialog] = useState<DialogKind>(null);
     const [submitting, setSubmitting] = useState(false);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const current = run.is_current !== false && !run.calculation_error;
+    const canDownload = current && can.download_payslips === true;
+    const canBuildZip = current && can.build_bulk_pdfs === true;
+    const canRecalculate =
+        can.recalculate && ['draft', 'computed'].includes(run.status);
+    const canSubmit = can.submit && current && run.status === 'computed';
+    const canApprove =
+        can.approve && current && run.status === 'pending_approval';
+    const canPost = can.post && current && run.status === 'approved';
+    const canDelete = can.delete && ['draft', 'computed'].includes(run.status);
+    const hasSecondaryActions =
+        Boolean(can.manage_period_dates && run.pay_period) || canRecalculate;
+    const hasWorkflowActions =
+        canSubmit || canApprove || canPost || can.void || canDelete;
     const [expandedId, setExpandedId] = useState<number | null>(null);
     const [buildingZip, setBuildingZip] = useState(false);
     // The ZIP build is a queued Bus::batch — the POST returns immediately,
@@ -174,7 +222,7 @@ export default function PayrollRunShow({
         }
 
         const handle = window.setInterval(() => {
-            router.reload({ only: ['run', 'payslips', 'progress'] });
+            router.reload({ only: ['run', 'payslips', 'progress', 'can'] });
         }, 2000);
 
         return () => window.clearInterval(handle);
@@ -216,9 +264,23 @@ export default function PayrollRunShow({
     }, [buildingZip, run.bulk_pdf_built_at]);
 
     const buildBulkZip = () => {
+        if (!canBuildZip) {
+            return;
+        }
+
         zipBaselineRef.current = run.bulk_pdf_built_at;
         setBuildingZip(true);
-        router.post(bulkPdfsBuild(run.id).url, {}, { preserveScroll: true });
+        router.post(
+            bulkPdfsBuild(run.id).url,
+            { calculation_revision: run.calculation_revision ?? null },
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    setBuildingZip(false);
+                    setActionError(Object.values(errors).join(' '));
+                },
+            },
+        );
     };
 
     const goPage = (page: number) => {
@@ -235,8 +297,12 @@ export default function PayrollRunShow({
         }
 
         setDeleting(true);
+        setActionError(null);
         router.delete(payrollRunsDestroy(run.id).url, {
+            data: { calculation_revision: run.calculation_revision ?? null },
             preserveScroll: true,
+            onError: (errors) =>
+                setActionError(Object.values(errors).join(' ')),
             onFinish: () => {
                 setDeleting(false);
                 setDeleteOpen(false);
@@ -250,11 +316,14 @@ export default function PayrollRunShow({
         }
 
         setSubmitting(true);
+        setActionError(null);
         router.post(
             DIALOGS[dialog].path(run.id),
-            {},
+            { calculation_revision: run.calculation_revision ?? null },
             {
                 preserveScroll: true,
+                onError: (errors) =>
+                    setActionError(Object.values(errors).join(' ')),
                 onFinish: () => {
                     setSubmitting(false);
                     setDialog(null);
@@ -277,60 +346,199 @@ export default function PayrollRunShow({
     return (
         <>
             <Head title={`Payroll run #${run.id}`} />
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     backHref={payrollRunsIndex().url}
                     icon={ReceiptText}
                     title={`Payroll run #${run.id}`}
-                    description={
-                        run.pay_period
-                            ? `Period ${run.pay_period.code} (${run.pay_period.start_date} → ${run.pay_period.end_date})`
-                            : ''
+                    titleBadge={
+                        <Badge variant={STATUS_VARIANT[run.status]}>
+                            {run.is_locked && <Lock />}
+                            {PAYROLL_RUN_STATUS_LABELS[run.status]}
+                        </Badge>
                     }
+                    description={
+                        run.pay_period ? (
+                            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <span className="break-words">
+                                    Period {run.pay_period.code}
+                                </span>
+                                <span className="whitespace-nowrap">
+                                    {formatDate(
+                                        run.pay_period.start_date.slice(0, 10),
+                                    )}{' '}
+                                    –{' '}
+                                    {formatDate(
+                                        run.pay_period.end_date.slice(0, 10),
+                                    )}
+                                </span>
+                            </span>
+                        ) : undefined
+                    }
+                    actionsLayout="below"
                     actions={
-                        <>
-                            <Badge variant={STATUS_VARIANT[run.status]}>
-                                {run.is_locked ? (
-                                    <Lock className="mr-1 h-3 w-3" />
-                                ) : null}
-                                {PAYROLL_RUN_STATUS_LABELS[run.status]}
-                            </Badge>
-                            {/* DEMO: the submit → approve steps are bypassed —
-                                a computed run posts in one click. The Submit and
-                                Approve buttons (can.submit / can.approve) are
-                                intentionally hidden; restore them to bring back
-                                the maker-checker flow. */}
-                            {can.post ? (
-                                <Button onClick={() => setDialog('post')}>
-                                    <Lock className="mr-1 h-4 w-4" />
-                                    Post
-                                </Button>
-                            ) : null}
-                            {can.void ? (
-                                <Button
-                                    variant="outline"
-                                    className="text-destructive"
-                                    onClick={() => setDialog('void')}
-                                >
-                                    <Ban className="mr-1 h-4 w-4" />
-                                    Void
-                                </Button>
-                            ) : null}
-                            {can.delete ? (
-                                <Button
-                                    variant="destructive"
-                                    onClick={() => {
-                                        setDeleteConfirm('');
-                                        setDeleteOpen(true);
-                                    }}
-                                >
-                                    <Trash2 className="mr-1 h-4 w-4" />
-                                    Delete
-                                </Button>
-                            ) : null}
-                        </>
+                        (hasSecondaryActions || hasWorkflowActions) && (
+                            <div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                                {hasSecondaryActions && (
+                                    <div
+                                        role="group"
+                                        aria-label="Payroll preparation"
+                                        className="grid gap-2 sm:flex sm:flex-wrap sm:items-center"
+                                    >
+                                        {can.manage_period_dates &&
+                                            run.pay_period && (
+                                                <Button
+                                                    asChild
+                                                    variant="outline"
+                                                >
+                                                    <Link
+                                                        href={`${payPeriodsIndex().url}#period-${run.pay_period.id}`}
+                                                    >
+                                                        <CalendarDays data-icon="inline-start" />
+                                                        Manage period dates
+                                                    </Link>
+                                                </Button>
+                                            )}
+                                        {canRecalculate && (
+                                            <Button
+                                                variant="outline"
+                                                onClick={() =>
+                                                    setDialog('recalculate')
+                                                }
+                                            >
+                                                <RotateCcw data-icon="inline-start" />
+                                                {run.calculation_error
+                                                    ? 'Retry calculation'
+                                                    : 'Recalculate'}
+                                            </Button>
+                                        )}
+                                    </div>
+                                )}
+                                {hasWorkflowActions && (
+                                    <div className="flex flex-col-reverse gap-3 sm:ml-auto sm:flex-row sm:flex-wrap sm:items-center">
+                                        {(can.void || canDelete) && (
+                                            <div
+                                                role="group"
+                                                aria-label="Destructive payroll actions"
+                                                className="flex flex-wrap items-center gap-2"
+                                            >
+                                                {can.void && (
+                                                    <Button
+                                                        variant="outline"
+                                                        className="text-destructive"
+                                                        onClick={() =>
+                                                            setDialog('void')
+                                                        }
+                                                    >
+                                                        <Ban data-icon="inline-start" />
+                                                        Void
+                                                    </Button>
+                                                )}
+                                                {canDelete && (
+                                                    <Button
+                                                        variant="outline"
+                                                        className="text-destructive"
+                                                        onClick={() => {
+                                                            setDeleteConfirm(
+                                                                '',
+                                                            );
+                                                            setDeleteOpen(true);
+                                                        }}
+                                                    >
+                                                        <Trash2 data-icon="inline-start" />
+                                                        Delete
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        )}
+                                        {canSubmit && (
+                                            <Button
+                                                onClick={() =>
+                                                    setDialog('submit')
+                                                }
+                                            >
+                                                <Send data-icon="inline-start" />
+                                                Submit for approval
+                                            </Button>
+                                        )}
+                                        {canApprove && (
+                                            <Button
+                                                onClick={() =>
+                                                    setDialog('approve')
+                                                }
+                                            >
+                                                <CheckCircle2 data-icon="inline-start" />
+                                                Approve
+                                            </Button>
+                                        )}
+                                        {canPost && (
+                                            <Button
+                                                onClick={() =>
+                                                    setDialog('post')
+                                                }
+                                            >
+                                                <Lock data-icon="inline-start" />
+                                                Post
+                                            </Button>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )
                     }
                 />
+
+                {run.pay_period && (
+                    <p className="text-sm text-muted-foreground">
+                        Approval cutoff:{' '}
+                        {run.pay_period.cutoff_date
+                            ? formatDate(
+                                  run.pay_period.cutoff_date.slice(0, 10),
+                              )
+                            : 'Not set'}
+                        . Informational only; processing timestamps below record
+                        when actions actually happened.
+                    </p>
+                )}
+                {actionError && (
+                    <Alert>
+                        <AlertTitle>Action could not be completed</AlertTitle>
+                        <AlertDescription>{actionError}</AlertDescription>
+                    </Alert>
+                )}
+                {run.status === 'pending_approval' &&
+                    approval_blocked_reason && (
+                        <Alert>
+                            <AlertTitle>
+                                Another approver is required
+                            </AlertTitle>
+                            <AlertDescription>
+                                {approval_blocked_reason}
+                            </AlertDescription>
+                        </Alert>
+                    )}
+                {run.calculation_error ? (
+                    <Alert>
+                        <AlertTitle>Payroll calculation failed</AlertTitle>
+                        <AlertDescription>
+                            <p>{run.calculation_error}</p>
+                            <p>
+                                Correct the problem, then retry the calculation.
+                                Approval, posting and downloads remain
+                                unavailable.
+                            </p>
+                        </AlertDescription>
+                    </Alert>
+                ) : !current && run.status !== 'computing' ? (
+                    <Alert>
+                        <AlertTitle>Recalculation required</AlertTitle>
+                        <AlertDescription>
+                            These results no longer match the current period or
+                            payroll settings. Recalculate before approval,
+                            posting or downloading payslips.
+                        </AlertDescription>
+                    </Alert>
+                ) : null}
 
                 <AlertDialog
                     open={dialog !== null}
@@ -469,7 +677,7 @@ export default function PayrollRunShow({
                     </Card>
                 ) : null}
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     <SummaryCard
                         label="Employees"
                         value={String(run.total_employees)}
@@ -493,13 +701,14 @@ export default function PayrollRunShow({
                 </div>
 
                 <Card>
-                    <CardHeader className="flex flex-row items-center justify-between gap-2">
+                    <CardHeader className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                         <CardTitle className="text-sm font-medium">
                             Payslips
                         </CardTitle>
-                        {payslips.data.length > 0 ? (
-                            <div className="flex items-center gap-2">
-                                {run.has_bulk_pdf ? (
+                        {payslips.data.length > 0 &&
+                        (canDownload || canBuildZip) ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                                {canDownload && run.has_bulk_pdf ? (
                                     <Button asChild size="sm" variant="outline">
                                         <a href={bulkPdfsDownload(run.id).url}>
                                             <Download className="mr-1 h-4 w-4" />
@@ -507,25 +716,29 @@ export default function PayrollRunShow({
                                         </a>
                                     </Button>
                                 ) : null}
-                                <Button
-                                    size="sm"
-                                    variant={
-                                        run.has_bulk_pdf ? 'ghost' : 'outline'
-                                    }
-                                    disabled={buildingZip}
-                                    onClick={buildBulkZip}
-                                >
-                                    {buildingZip ? (
-                                        <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                                    ) : (
-                                        <Archive className="mr-1 h-4 w-4" />
-                                    )}
-                                    {buildingZip
-                                        ? 'Building ZIP…'
-                                        : run.has_bulk_pdf
-                                          ? 'Rebuild ZIP'
-                                          : 'Build ZIP'}
-                                </Button>
+                                {canBuildZip && (
+                                    <Button
+                                        size="sm"
+                                        variant={
+                                            run.has_bulk_pdf
+                                                ? 'ghost'
+                                                : 'outline'
+                                        }
+                                        disabled={buildingZip}
+                                        onClick={buildBulkZip}
+                                    >
+                                        {buildingZip ? (
+                                            <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                                        ) : (
+                                            <Archive className="mr-1 h-4 w-4" />
+                                        )}
+                                        {buildingZip
+                                            ? 'Building ZIP…'
+                                            : run.has_bulk_pdf
+                                              ? 'Rebuild ZIP'
+                                              : 'Build ZIP'}
+                                    </Button>
+                                )}
                             </div>
                         ) : null}
                     </CardHeader>
@@ -537,7 +750,11 @@ export default function PayrollRunShow({
                                 description={
                                     run.status === 'computing'
                                         ? 'Per-employee jobs are still running. This list updates automatically.'
-                                        : 'No active employees were found at the time this run was created.'
+                                        : run.calculation_error
+                                          ? 'The calculation did not finish. Retry after resolving the error.'
+                                          : !current
+                                            ? 'Results will appear after this run is recalculated.'
+                                            : 'No active employees were found at the time this run was created.'
                                 }
                             />
                         ) : (
@@ -650,6 +867,9 @@ export default function PayrollRunShow({
                                                                 className="p-0"
                                                             >
                                                                 <PayslipBreakdown
+                                                                    canOpen={
+                                                                        canDownload
+                                                                    }
                                                                     runId={
                                                                         run.id
                                                                     }
@@ -775,19 +995,28 @@ export default function PayrollRunShow({
                                         Not posted to the ledger — the
                                         accounting period was closed or an
                                         account mapping is missing. Reopen the
-                                        period and post the run again to retry.
+                                        period or correct the mapping, then ask
+                                        an administrator to retry ledger
+                                        posting. The payroll calculations remain
+                                        finalized.
                                     </span>
                                 )}
                             </div>
                         ) : null}
                     </CardContent>
                 </Card>
-            </div>
+            </PageContainer>
         </>
     );
 }
 
-function SummaryCard({ label, value }: { label: string; value: string }) {
+function SummaryCard({
+    label,
+    value,
+}: {
+    label: string;
+    value: React.ReactNode;
+}) {
     return (
         <Card>
             <CardContent className="py-4">
@@ -817,9 +1046,11 @@ const BUCKET_ORDER: Array<PayslipAuditLine['bucket']> = [
 function PayslipBreakdown({
     runId,
     payslip,
+    canOpen,
 }: {
     runId: number;
     payslip: PayslipSummary;
+    canOpen: boolean;
 }) {
     const grouped: Record<PayslipAuditLine['bucket'], PayslipAuditLine[]> = {
         earning: [],
@@ -833,20 +1064,22 @@ function PayslipBreakdown({
 
     return (
         <div className="space-y-4 p-4">
-            <div className="flex justify-end">
-                <Button asChild size="sm" variant="outline">
-                    <Link
-                        href={
-                            payslipShow({
-                                payrollRun: runId,
-                                payslip: payslip.id,
-                            }).url
-                        }
-                    >
-                        Open full payslip
-                    </Link>
-                </Button>
-            </div>
+            {canOpen && (
+                <div className="flex justify-end">
+                    <Button asChild size="sm" variant="outline">
+                        <Link
+                            href={
+                                payslipShow({
+                                    payrollRun: runId,
+                                    payslip: payslip.id,
+                                }).url
+                            }
+                        >
+                            Open full payslip
+                        </Link>
+                    </Button>
+                </div>
+            )}
             <div className="grid gap-4 lg:grid-cols-3">
                 {BUCKET_ORDER.map((bucket) => (
                     <BucketCard
@@ -935,7 +1168,7 @@ function TotalsCell({
     emphasis,
 }: {
     label: string;
-    value: string;
+    value: React.ReactNode;
     emphasis?: boolean;
 }) {
     return (

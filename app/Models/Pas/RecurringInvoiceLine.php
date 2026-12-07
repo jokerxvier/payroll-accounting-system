@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use Database\Factories\Pas\RecurringInvoiceLineFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -20,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * and the point of an invoice line storing its tax is to freeze what was
  * actually charged on a document — which a template is not.
  *
+ * @property string $currency
  * @property int $id
  * @property int $school_id
  * @property int $recurring_invoice_id
@@ -36,6 +38,7 @@ final class RecurringInvoiceLine extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
 
     /** @use HasFactory<RecurringInvoiceLineFactory> */
     use HasFactory;
@@ -45,6 +48,7 @@ final class RecurringInvoiceLine extends Model
     /** @var list<string> */
     protected $fillable = [
         'school_id',
+        'currency',
         'recurring_invoice_id',
         'line_number',
         'description',

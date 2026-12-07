@@ -84,7 +84,7 @@ it('PLAN.md:261 — a payroll run for 50 employees completes in under 60 seconds
             ))->handle(app(PayrollComputationService::class));
         }
     }
-    GeneratePayrollRunAction::finalize($run->fresh());
+    GeneratePayrollRunAction::finalize($run->fresh(), $run->calculation_revision, $run->pay_period_revision);
 
     $elapsed = microtime(true) - $start;
 

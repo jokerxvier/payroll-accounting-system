@@ -1,3 +1,4 @@
+import type { CurrencyCode, CurrencyDisplay } from '@/types/currency';
 /**
  * Phase 5 Slice 7 — payment types.
  *
@@ -63,6 +64,8 @@ export interface PaymentAllocationRow {
 }
 
 export interface PaymentRow {
+    currency?: CurrencyCode;
+    currency_display?: CurrencyDisplay;
     id: number;
     type: PaymentType;
     contact_name: string | null;
@@ -97,6 +100,9 @@ export interface PaymentRow {
 }
 
 export interface PaymentDetail extends PaymentRow {
+    acknowledgement: PaymentAcknowledgement | null;
+    acknowledgement_error: string | null;
+    can: PaymentRow['can'] & { create_acknowledgement: boolean };
     notes: string | null;
     posted_at: string | null;
     voided_at: string | null;
@@ -115,6 +121,31 @@ export interface PaymentDetail extends PaymentRow {
     allocations: PaymentAllocationRow[];
 }
 
+export interface PaymentAcknowledgement {
+    id: number;
+    number: string;
+    issue_date: string;
+    issued_at: string;
+    payment_date: string;
+    currency: CurrencyCode;
+    currency_display: CurrencyDisplay;
+    amount_centavos: number;
+    allocated_centavos: number;
+    unallocated_centavos: number;
+    is_voided: boolean;
+    latest_delivery: {
+        id: number;
+        recipient: string;
+        status: 'queued' | 'sent' | 'failed' | 'cancelled';
+        queued_at: string | null;
+        sent_at: string | null;
+        failed_at: string | null;
+        cancelled_at: string | null;
+        last_error: string | null;
+    } | null;
+    can: { download: boolean; send: boolean };
+}
+
 /** Shape the edit page hands to the form. */
 export interface PaymentEditable {
     id: number;
@@ -130,6 +161,7 @@ export interface PaymentEditable {
 }
 
 export interface PaymentFormOptions {
+    initialContactId?: number | null;
     contactOptions: PaymentContactOption[];
     cashAccountOptions: CashAccountOption[];
     /**

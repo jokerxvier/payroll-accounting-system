@@ -5,11 +5,17 @@ declare(strict_types=1);
 namespace App\Imports;
 
 use App\Models\Pas\EmployeeProfile;
+use App\Support\CurrencyFormatter;
+use App\Support\EmployeeSalaryTemplate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use InvalidArgumentException;
 use Maatwebsite\Excel\Concerns\Importable;
 use Maatwebsite\Excel\Concerns\ToCollection;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
+use PhpOffice\PhpSpreadsheet\Cell\StringValueBinder;
+use Spatie\Multitenancy\Models\Tenant;
 
 /**
  * Parses the bulk-edit template into a structured per-row diff against
@@ -22,21 +28,14 @@ use Maatwebsite\Excel\Concerns\WithHeadingRow;
  * field-level changeset (only fields that differ are listed), and any
  * row-level errors. A row with errors is skipped on confirm; a row
  * with no changes is also skipped (no-op).
+ *
+ * @phpstan-type ParsedEmployeeRow array{row_number: int, lms_staff_id: int|null, profile_exists: bool, full_name: string|null, changes: array<string, array{from: mixed, to: mixed}>, errors: list<string>}
  */
-final class EmployeeBulkEditImport implements ToCollection, WithHeadingRow
+final class EmployeeBulkEditImport extends StringValueBinder implements ToCollection, WithCustomValueBinder, WithHeadingRow
 {
     use Importable;
 
-    /**
-     * @var array<int, array{
-     *     row_number: int,
-     *     lms_staff_id: int|null,
-     *     profile_exists: bool,
-     *     full_name: string|null,
-     *     changes: array<string, array{from: mixed, to: mixed}>,
-     *     errors: array<int, string>,
-     * }>
-     */
+    /** @var list<ParsedEmployeeRow> */
     private array $parsed = [];
 
     public function collection(Collection $rows): void
@@ -46,7 +45,9 @@ final class EmployeeBulkEditImport implements ToCollection, WithHeadingRow
 
         foreach ($rows as $raw) {
             $rowNumber++;
+            $raw = $raw instanceof Collection ? $raw->all() : $raw;
 
+            /** @var ParsedEmployeeRow $entry */
             $entry = [
                 'row_number' => $rowNumber,
                 'lms_staff_id' => null,
@@ -55,6 +56,12 @@ final class EmployeeBulkEditImport implements ToCollection, WithHeadingRow
                 'changes' => [],
                 'errors' => [],
             ];
+
+            if (! $this->validateTemplate($entry, $raw)) {
+                $this->parsed[] = $entry;
+
+                continue;
+            }
 
             // Required: lms_staff_id (the join key)
             $rawStaffId = $raw['lms_staff_id'] ?? null;
@@ -105,13 +112,10 @@ final class EmployeeBulkEditImport implements ToCollection, WithHeadingRow
                 $profile->pay_frequency,
                 allowedValues: ['monthly', 'semi_monthly'],
             );
-            $this->diffInt(
+            $this->diffSalary(
                 $entry,
-                'basic_salary_centavos',
-                $raw['basic_salary_centavos'] ?? null,
+                $raw,
                 $profile->basic_salary_centavos,
-                min: 0,
-                max: 999_999_999_999,
             );
             $this->diffString(
                 $entry,
@@ -143,7 +147,7 @@ final class EmployeeBulkEditImport implements ToCollection, WithHeadingRow
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @return list<ParsedEmployeeRow>
      */
     public function parsed(): array
     {
@@ -151,7 +155,7 @@ final class EmployeeBulkEditImport implements ToCollection, WithHeadingRow
     }
 
     /**
-     * @param  array<string, mixed>  $entry
+     * @param  ParsedEmployeeRow  $entry
      * @param  list<string>|null  $allowedValues
      */
     private function diffString(array &$entry, string $field, mixed $rawValue, ?string $current, ?array $allowedValues = null): void
@@ -175,31 +179,61 @@ final class EmployeeBulkEditImport implements ToCollection, WithHeadingRow
     }
 
     /**
-     * @param  array<string, mixed>  $entry
+     * @param  ParsedEmployeeRow  $entry
+     * @param  array<string, mixed>  $raw
      */
-    private function diffInt(array &$entry, string $field, mixed $rawValue, ?int $current, int $min, int $max): void
+    private function diffSalary(array &$entry, array $raw, int $current): void
     {
+        $legacy = array_key_exists('basic_salary_centavos', $raw);
+        $rawValue = $raw[$legacy ? 'basic_salary_centavos' : 'basic_salary'] ?? null;
         if ($rawValue === null || $rawValue === '') {
             return;
         }
-        if (! is_numeric($rawValue)) {
-            $entry['errors'][] = sprintf('%s must be an integer.', $field);
-
-            return;
-        }
-        $value = (int) $rawValue;
-        if ($value < $min || $value > $max) {
-            $entry['errors'][] = sprintf('%s out of range (%d–%d).', $field, $min, $max);
+        try {
+            $value = EmployeeSalaryTemplate::parseSalary($rawValue, $legacy);
+        } catch (InvalidArgumentException $exception) {
+            $entry['errors'][] = $exception->getMessage();
 
             return;
         }
         if ($value !== $current) {
-            $entry['changes'][$field] = ['from' => $current, 'to' => $value];
+            $entry['changes']['basic_salary_centavos'] = ['from' => $current, 'to' => $value];
         }
     }
 
     /**
-     * @param  array<string, mixed>  $entry
+     * @param  ParsedEmployeeRow  $entry
+     * @param  array<string, mixed>  $raw
+     */
+    private function validateTemplate(array &$entry, array $raw): bool
+    {
+        $major = array_key_exists('basic_salary', $raw);
+        $legacy = array_key_exists('basic_salary_centavos', $raw);
+        $hasMetadata = array_intersect(['template_version', 'currency', 'organisation_id'], array_keys($raw)) !== [];
+
+        if ($legacy && ! $hasMetadata && CurrencyFormatter::code() !== 'PHP') {
+            $entry['errors'][] = 'Unlabelled legacy salary templates are PHP only. Download a template for this organisation.';
+        }
+
+        if ($major && $legacy) {
+            $entry['errors'][] = 'Do not mix basic_salary and basic_salary_centavos columns. Download a fresh template.';
+        } elseif ($major || $hasMetadata) {
+            if (! $major || (string) ($raw['template_version'] ?? '') !== EmployeeSalaryTemplate::VERSION) {
+                $entry['errors'][] = 'Unsupported salary template version or missing basic_salary column. Download a fresh template.';
+            }
+            if (($raw['currency'] ?? null) !== CurrencyFormatter::code()) {
+                $entry['errors'][] = 'Template currency must match the organisation currency ('.CurrencyFormatter::code().').';
+            }
+            if ((string) ($raw['organisation_id'] ?? '') !== (string) Tenant::current()?->getKey()) {
+                $entry['errors'][] = 'This template belongs to another organisation. Download a template for the active organisation.';
+            }
+        }
+
+        return $entry['errors'] === [];
+    }
+
+    /**
+     * @param  ParsedEmployeeRow  $entry
      */
     private function diffDate(array &$entry, string $field, mixed $rawValue, ?string $currentDate): void
     {
@@ -223,7 +257,7 @@ final class EmployeeBulkEditImport implements ToCollection, WithHeadingRow
     }
 
     /**
-     * @param  array<string, mixed>  $entry
+     * @param  ParsedEmployeeRow  $entry
      */
     private function diffBool(array &$entry, string $field, mixed $rawValue, bool $current): void
     {

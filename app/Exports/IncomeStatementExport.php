@@ -9,9 +9,12 @@ use App\Services\Accounting\Reports\StatementColumn;
 use App\Services\Accounting\Reports\StatementLine;
 use App\Services\Accounting\Reports\StatementSectionMap;
 use App\Support\Centavos;
+use App\Support\CurrencyFormatter;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithProperties;
+use Maatwebsite\Excel\Concerns\WithTitle;
 
 /**
  * Phase 5 Slice 8b — the Income Statement as xlsx or csv.
@@ -24,7 +27,7 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
  * a contra or a loss is a negative number a spreadsheet can sum, not a figure
  * in brackets it would read as text.
  */
-final class IncomeStatementExport implements FromCollection, WithHeadings
+final class IncomeStatementExport implements FromCollection, WithHeadings, WithProperties, WithTitle
 {
     public function __construct(private readonly IncomeStatement $statement) {}
 
@@ -36,7 +39,7 @@ final class IncomeStatementExport implements FromCollection, WithHeadings
             'Code',
             'Account',
             ...array_map(
-                static fn (StatementColumn $column): string => $column->label,
+                static fn (StatementColumn $column): string => $column->label.' ('.CurrencyFormatter::code().')',
                 $this->statement->columns->columns,
             ),
             ...($this->statement->columns->hasVariance ? ['Variance', 'Variance %'] : []),
@@ -78,5 +81,16 @@ final class IncomeStatementExport implements FromCollection, WithHeadings
         }
 
         return $row;
+    }
+
+    /** @return array<string, string> */
+    public function properties(): array
+    {
+        return ['description' => 'Currency: '.CurrencyFormatter::code().'. Amounts are in major currency units.'];
+    }
+
+    public function title(): string
+    {
+        return 'Amounts ('.CurrencyFormatter::code().')';
     }
 }

@@ -6,6 +6,7 @@ namespace App\Models\Pas;
 
 use App\Concerns\Auditable;
 use App\Concerns\BelongsToTenant;
+use App\Concerns\HasCurrency;
 use App\Services\Payroll\PayrollLineItem;
 use App\ValueObjects\Money;
 use Carbon\CarbonImmutable;
@@ -25,6 +26,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * stable even after rates, salaries, or exemption lists change.
  *
  * @property int $id
+ * @property int $school_id
+ * @property string $currency
+ * @property array<string, mixed>|null $policy_snapshot
  * @property int $payroll_run_id
  * @property int $employee_profile_id
  * @property int $lms_staff_id
@@ -43,12 +47,15 @@ final class Payslip extends Model
 {
     use Auditable;
     use BelongsToTenant;
+    use HasCurrency;
     use HasFactory;
 
     protected $table = 'pas_payslips';
 
     protected $fillable = [
         'school_id',
+        'currency',
+        'policy_snapshot',
         'payroll_run_id',
         'employee_profile_id',
         'lms_staff_id',
@@ -70,6 +77,7 @@ final class Payslip extends Model
     protected function casts(): array
     {
         return [
+            'policy_snapshot' => 'array',
             'payroll_run_id' => 'integer',
             'employee_profile_id' => 'integer',
             'lms_staff_id' => 'integer',
@@ -98,27 +106,27 @@ final class Payslip extends Model
 
     public function grossPay(): Money
     {
-        return Money::fromCentavos($this->gross_pay_centavos);
+        return Money::fromCentavos($this->gross_pay_centavos, $this->currency);
     }
 
     public function totalEmployeeDeductions(): Money
     {
-        return Money::fromCentavos($this->total_employee_deductions_centavos);
+        return Money::fromCentavos($this->total_employee_deductions_centavos, $this->currency);
     }
 
     public function totalEmployerContributions(): Money
     {
-        return Money::fromCentavos($this->total_employer_contributions_centavos);
+        return Money::fromCentavos($this->total_employer_contributions_centavos, $this->currency);
     }
 
     public function netPay(): Money
     {
-        return Money::fromCentavos($this->net_pay_centavos);
+        return Money::fromCentavos($this->net_pay_centavos, $this->currency);
     }
 
     public function taxableIncome(): Money
     {
-        return Money::fromCentavos($this->taxable_income_centavos);
+        return Money::fromCentavos($this->taxable_income_centavos, $this->currency);
     }
 
     /**
@@ -136,7 +144,7 @@ final class Payslip extends Model
             fn (array $row): PayrollLineItem => new PayrollLineItem(
                 code: $row['code'],
                 label: $row['label'],
-                amount: Money::fromCentavos((int) $row['amount']),
+                amount: Money::fromCentavos((int) $row['amount'], $this->currency),
                 bucket: $row['bucket'],
                 meta: $row['meta'] ?? null,
             ),

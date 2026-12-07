@@ -14,18 +14,45 @@ Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
 });
 
-vi.mock('@inertiajs/react', () => ({
-    Head: () => null,
-    Link: ({ href, children, ...rest }: React.ComponentProps<'a'>) => (
-        <a href={href} {...rest}>
-            {children}
-        </a>
-    ),
-    router: {
-        post: (...args: unknown[]) => routerPost(...args),
-    },
-    usePage: () => ({ props: { auth: { user: null } } }),
-}));
+vi.mock('@inertiajs/react', async () => {
+    const { useState } = await import('react');
+
+    return {
+        Head: () => null,
+        Link: ({ href, children, ...rest }: React.ComponentProps<'a'>) => (
+            <a href={href} {...rest}>
+                {children}
+            </a>
+        ),
+        router: {
+            post: (...args: unknown[]) => routerPost(...args),
+        },
+        usePage: () => ({ props: { auth: { user: null } } }),
+        useForm: <T extends Record<string, unknown>>(initial: T) => {
+            const [data, setData] = useState(initial);
+            const [errors, setErrors] = useState<Record<string, string>>({});
+            const [processing, setProcessing] = useState(false);
+
+            return {
+                data,
+                errors,
+                processing,
+                setData: (key: keyof T, value: T[keyof T]) =>
+                    setData((previous) => ({ ...previous, [key]: value })),
+                clearErrors: () => setErrors({}),
+                post: (url: string, options: { onSuccess?: () => void }) => {
+                    setProcessing(true);
+                    routerPost(url, data, {
+                        ...options,
+                        onError: (next: Record<string, string>) =>
+                            setErrors(next),
+                        onFinish: () => setProcessing(false),
+                    });
+                },
+            };
+        },
+    };
+});
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -91,6 +118,190 @@ function openSendDialog(): void {
     fireEvent.click(screen.getByRole('button', { name: /send by email/i }));
 }
 
+describe('void and reissue', () => {
+    it('opens the review page only when the invoice is eligible', () => {
+        renderShow({ can: { ...invoice().can, reissue: true } });
+
+        expect(
+            screen.getByRole('link', { name: 'Void & Reissue' }),
+        ).toHaveAttribute('href', '/admin/invoices/7/reissue');
+        expect(routerPost).not.toHaveBeenCalled();
+    });
+
+    it('hides the action when the server denies it', () => {
+        renderShow({ can: { ...invoice().can, reissue: false } });
+
+        expect(
+            screen.queryByRole('link', { name: 'Void & Reissue' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('links a voided original to its replacement', () => {
+        renderShow({
+            status: 'voided',
+            reissue_replacement: {
+                id: 8,
+                number: 'INV-2026-00008',
+                status: 'draft',
+            },
+            void_reason: 'Incorrect tuition amount',
+            can: { ...invoice().can, void: false, send: false },
+        });
+
+        expect(
+            screen.getByText('This invoice has been replaced'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'INV-2026-00008' }),
+        ).toHaveAttribute('href', '/admin/invoices/8');
+        expect(
+            screen.getByText('Reason: Incorrect tuition amount'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Copy pay link' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('links the replacement to the original and requires approval before sending', () => {
+        renderShow({
+            status: 'draft',
+            reissue_source: {
+                id: 6,
+                number: 'INV-2026-00006',
+                status: 'voided',
+            },
+            reissue_reason: 'Incorrect tuition amount',
+            can: { ...invoice().can, update: true, approve: true, void: false },
+        });
+
+        expect(screen.getByText('Replacement invoice')).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'INV-2026-00006' }),
+        ).toHaveAttribute('href', '/admin/invoices/6');
+        expect(
+            screen.getByText(/Review this draft and approve it before/),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Approve' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Send by email' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Copy pay link' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('offers sending after the replacement is approved', () => {
+        renderShow({
+            reissue_source: {
+                id: 6,
+                number: 'INV-2026-00006',
+                status: 'voided',
+            },
+        });
+
+        expect(
+            screen.getByRole('button', { name: 'Send by email' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText(/Review this draft and approve it before/),
+        ).not.toBeInTheDocument();
+    });
+
+    it('keeps each reason with its own link when a replacement is reissued again', () => {
+        renderShow({
+            status: 'voided',
+            reissue_source: {
+                id: 6,
+                number: 'INV-2026-00006',
+                status: 'voided',
+            },
+            reissue_replacement: {
+                id: 8,
+                number: 'INV-2026-00008',
+                status: 'draft',
+            },
+            reissue_reason: 'Incorrect original amount',
+            void_reason: 'Correct the due date',
+            can: { ...invoice().can, void: false, send: false },
+        });
+
+        const incoming = screen.getByText('Replacement invoice').parentElement;
+        const outgoing = screen.getByText(
+            'This invoice has been replaced',
+        ).parentElement;
+        expect(incoming).toHaveTextContent('Reason: Incorrect original amount');
+        expect(incoming).not.toHaveTextContent('Reason: Correct the due date');
+        expect(outgoing).toHaveTextContent('Reason: Correct the due date');
+        expect(outgoing).not.toHaveTextContent(
+            'Reason: Incorrect original amount',
+        );
+    });
+});
+
+describe('customer credit presentation', () => {
+    it('shows cash, applied credit and remaining debt separately in the invoice currency', () => {
+        renderShow({
+            currency: 'AED',
+            currency_display: 'code',
+            amount_paid_centavos: 100_000,
+            amount_credited_centavos: 150_000,
+            balance_due_centavos: 250_000,
+            available_customer_credit_centavos: 25_000,
+            credit_notes: [
+                {
+                    id: 8,
+                    number: 'CN-2026-00008',
+                    status: 'approved',
+                    issue_date: '2026-11-26',
+                    total_centavos: 175_000,
+                },
+            ],
+            can: { ...invoice().can, create_credit_note: true },
+        });
+
+        for (const [label, amount] of [
+            ['Cash paid', 'AED 1,000.00'],
+            ['Credit applied', 'AED 1,500.00'],
+            ['Balance due', 'AED 2,500.00'],
+            ['Available customer credit', 'AED 250.00'],
+        ]) {
+            expect(screen.getByText(label).parentElement).toHaveTextContent(
+                amount,
+            );
+        }
+
+        expect(
+            screen.getByRole('link', { name: 'Add Credit Note' }),
+        ).toHaveAttribute(
+            'href',
+            '/admin/credit-notes/create?source_invoice_id=7',
+        );
+        expect(
+            screen.getByRole('link', { name: 'CN-2026-00008' }),
+        ).toHaveAttribute('href', '/admin/credit-notes/8');
+    });
+
+    it('hides creation when the server denies permission', () => {
+        renderShow({ can: { ...invoice().can, create_credit_note: false } });
+        expect(
+            screen.queryByRole('link', { name: 'Add Credit Note' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('does not expose customer credits on supplier bills', () => {
+        renderShow({
+            type: 'purchase',
+            can: { ...invoice().can, create_credit_note: true },
+        });
+        expect(
+            screen.queryByRole('link', { name: 'Add Credit Note' }),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByText('Credit applied')).not.toBeInTheDocument();
+    });
+});
+
 describe('sending an invoice by email', () => {
     it('offers the action only when the server says it is allowed', () => {
         renderShow({
@@ -119,9 +330,7 @@ describe('sending an invoice by email', () => {
 
         openSendDialog();
 
-        expect(
-            screen.getByText(/Send INV-2026-00007 by email\?/),
-        ).toBeInTheDocument();
+        expect(screen.getByText(/Send INV-2026-00007/)).toBeInTheDocument();
         expect(routerPost).not.toHaveBeenCalled();
     });
 
@@ -145,6 +354,7 @@ describe('sending an invoice by email', () => {
         expect(routerPost.mock.calls[0][0]).toBe('/admin/invoices/7/send');
         expect(routerPost.mock.calls[0][1]).toEqual({
             email: 'family@example.test',
+            intent: 'initial',
         });
     });
 
@@ -159,6 +369,7 @@ describe('sending an invoice by email', () => {
 
         expect(routerPost.mock.calls[0][1]).toEqual({
             email: 'lola@example.test',
+            intent: 'initial',
         });
     });
 
@@ -187,7 +398,9 @@ describe('sending an invoice by email', () => {
         openSendDialog();
 
         expect(
-            screen.getByText(/has no email address on file/i),
+            screen.getByText(
+                /No email address is saved|has no email address on file/i,
+            ),
         ).toBeInTheDocument();
     });
 });
@@ -312,7 +525,9 @@ describe('when the send is refused', () => {
         });
 
         expect(
-            screen.getByText(/has no email address on file/i),
+            screen.getByText(
+                /No email address is saved|has no email address on file/i,
+            ),
         ).toBeInTheDocument();
     });
 
@@ -366,14 +581,16 @@ describe('when the send is refused', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('falls back to a toast when the failure is not about the address', () => {
+    it('keeps submission failures visible in the dialog', () => {
         attemptSend();
 
-        failWith({ someOtherField: 'Something else went wrong.' });
+        failWith({ send: 'The email service could not confirm this request.' });
 
-        expect(toast.error).toHaveBeenCalledWith(
-            'Could not send this invoice.',
-        );
+        expect(
+            screen.getByText(
+                'The email service could not confirm this request.',
+            ),
+        ).toBeInTheDocument();
     });
 
     it('does not also toast when the message is already on screen', () => {
@@ -398,7 +615,7 @@ describe('an invoice that has already been sent', () => {
         renderShow(sent);
 
         expect(
-            screen.getByRole('button', { name: /send again/i }),
+            screen.getByRole('button', { name: /resend invoice/i }),
         ).toBeInTheDocument();
     });
 
@@ -410,7 +627,9 @@ describe('an invoice that has already been sent', () => {
     it('defaults to the address it last went to', () => {
         renderShow(sent);
 
-        fireEvent.click(screen.getByRole('button', { name: /send again/i }));
+        fireEvent.click(
+            screen.getByRole('button', { name: /resend invoice/i }),
+        );
 
         expect(
             (screen.getByLabelText('Send to') as HTMLInputElement).value,
@@ -424,7 +643,20 @@ describe('an invoice that has already been sent', () => {
             // 'Sept', not 'Sep' — that is what en-GB's CLDR data gives for
             // September, and the regex tolerates both so the assertion does
             // not hinge on an ICU detail.
-            screen.getByText(/Emailed to lola@example\.test on 3 Sept? 2026/),
+            screen.getByText(
+                /Send requested to lola@example\.test on 3 Sept? 2026/,
+            ),
         ).toBeInTheDocument();
+    });
+
+    it('does not claim delivery for a historical send record without a recipient', () => {
+        renderShow({ ...sent, sent_to: null });
+
+        expect(
+            screen.getByText(
+                /Historical send record:.*No recipient was recorded/,
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/Send requested to/)).not.toBeInTheDocument();
     });
 });

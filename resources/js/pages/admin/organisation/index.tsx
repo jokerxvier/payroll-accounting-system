@@ -2,11 +2,19 @@ import { Head, useForm } from '@inertiajs/react';
 import { Building2, ImageUp } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
+import { OrganisationFinancialSettings } from '@/components/admin/organisation-financial-settings';
+import type { ContributionSettings } from '@/components/admin/organisation-financial-settings';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    edit as organisationEdit,
+    update as organisationUpdate,
+} from '@/routes/admin/organisation';
+import type { CurrencyCode, CurrencyDisplay } from '@/types/currency';
 
 /**
  * A school's own identity — what appears on the documents it hands out.
@@ -25,10 +33,17 @@ interface Props {
         business_address: string | null;
         email: string | null;
         logo_url: string | null;
+        base_currency: CurrencyCode;
+        currency_display: CurrencyDisplay;
+        currency_locked: boolean;
     };
+    contribution_settings: ContributionSettings;
 }
 
-export default function OrganisationIndex({ organisation }: Props) {
+export default function OrganisationIndex({
+    organisation,
+    contribution_settings,
+}: Props) {
     const [preview, setPreview] = useState<string | null>(null);
 
     const form = useForm({
@@ -38,6 +53,17 @@ export default function OrganisationIndex({ organisation }: Props) {
         email: organisation.email ?? '',
         logo: null as File | null,
         remove_logo: false as boolean,
+        update_contributions: true,
+        base_currency: organisation.base_currency,
+        currency_display: organisation.currency_display,
+        disabled_contribution_codes: contribution_settings.rows
+            .filter((row) => !row.enabled)
+            .map((row) => row.code),
+        employer_paid_contribution_codes: contribution_settings.rows
+            .filter((row) => row.employee_share_paid_by_employer)
+            .map((row) => row.code),
+        contributions_effective_from: contribution_settings.today,
+        contributions_reason: '',
     });
 
     const chooseLogo = (file: File | null) => {
@@ -58,7 +84,7 @@ export default function OrganisationIndex({ organisation }: Props) {
         // A file needs multipart, and Inertia cannot send multipart over
         // PATCH — so POST with a method spoof, which is what `_method` is for.
         form.transform((data) => ({ ...data, _method: 'patch' }));
-        form.post('/admin/organisation', { forceFormData: true });
+        form.post(organisationUpdate().url, { forceFormData: true });
     };
 
     const shown =
@@ -66,12 +92,12 @@ export default function OrganisationIndex({ organisation }: Props) {
 
     return (
         <>
-            <Head title="Organisation" />
+            <Head title="Organization" />
 
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     eyebrow="ACCOUNTING"
-                    title="Organisation"
+                    title="Organization"
                     description="How this school appears on the documents it issues — the invoice face, the payslip header, and the sidebar."
                 />
 
@@ -175,7 +201,7 @@ export default function OrganisationIndex({ organisation }: Props) {
                                     aria-invalid={!!form.errors.registered_name}
                                 />
                                 <p className="text-xs text-muted-foreground">
-                                    The legal name on a BIR document, which
+                                    The legal name on issued documents, which
                                     often differs from the name you trade under.
                                 </p>
                                 {form.errors.registered_name && (
@@ -258,11 +284,24 @@ export default function OrganisationIndex({ organisation }: Props) {
                         </CardContent>
                     </Card>
 
+                    <OrganisationFinancialSettings
+                        data={form.data}
+                        errors={form.errors}
+                        onChange={(key, value) =>
+                            form.setData((previous) => ({
+                                ...previous,
+                                [key]: value,
+                            }))
+                        }
+                        locked={organisation.currency_locked}
+                        contributions={contribution_settings}
+                    />
+
                     <Button type="submit" disabled={form.processing}>
                         Save
                     </Button>
                 </form>
-            </div>
+            </PageContainer>
         </>
     );
 }
@@ -270,6 +309,6 @@ export default function OrganisationIndex({ organisation }: Props) {
 OrganisationIndex.layout = {
     breadcrumbs: [
         { title: 'Accounting', href: '/admin/journal-entries' },
-        { title: 'Organisation', href: '/admin/organisation' },
+        { title: 'Organization', href: organisationEdit().url },
     ],
 };

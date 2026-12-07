@@ -58,6 +58,8 @@ function makeProps(
             as_of: '2026-09-01',
             invoiced_centavos: 16_350_112,
             collected_centavos: 4_120_000,
+            credited_centavos: 500_000,
+            available_credit_centavos: 200_000,
             outstanding_centavos: 14_610_112,
             overdue_centavos: 0,
             aging: [
@@ -104,7 +106,8 @@ function makeProps(
                     students: ['Juan Dela Cruz', 'Sofia Dela Cruz'],
                     invoiced_centavos: 9_000_000,
                     paid_centavos: 1_000_000,
-                    outstanding_centavos: 8_000_000,
+                    credited_centavos: 300_000,
+                    outstanding_centavos: 7_700_000,
                     oldest_due_date: '2026-06-16',
                     days_overdue: 77,
                     status: 'overdue',
@@ -124,7 +127,7 @@ function renderDashboard(
 }
 
 describe('the tiles', () => {
-    it('shows all four figures', () => {
+    it('shows billing, cash, credit and outstanding figures separately', () => {
         // `getAllByText`, not `getByText`: "Outstanding" is also a column
         // header on the table below and "Overdue" is also a status and a
         // badge. That repetition is the vocabulary being consistent, not a
@@ -134,6 +137,8 @@ describe('the tiles', () => {
         for (const label of [
             'Total invoiced',
             'Collected',
+            'Credits issued',
+            'Available customer credit',
             'Outstanding',
             'Overdue',
         ]) {
@@ -151,6 +156,15 @@ describe('the tiles', () => {
 
         expect(screen.getByText('Billed in the range')).toBeInTheDocument();
         expect(
+            screen.getByText('Cash received in the range'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Issued less cancellations dated in the range'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Unused credit as at 2026-09-01'),
+        ).toBeInTheDocument();
+        expect(
             screen.getByText('Unpaid invoices, whenever billed'),
         ).toBeInTheDocument();
         expect(
@@ -160,6 +174,27 @@ describe('the tiles', () => {
 });
 
 describe('the outstanding table', () => {
+    it('reconciles cash paid and applied credit without treating credit as cash', () => {
+        renderDashboard();
+        expect(
+            screen.getByRole('columnheader', { name: 'Cash paid' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('columnheader', { name: 'Credit applied' }),
+        ).toBeInTheDocument();
+        const row = screen
+            .getByText('Dela Cruz Family')
+            .closest('tr') as HTMLElement;
+
+        for (const amount of [
+            '90,000.00',
+            '10,000.00',
+            '3,000.00',
+            '77,000.00',
+        ]) {
+            expect(within(row).getByText(amount)).toBeInTheDocument();
+        }
+    });
     it('shows one row per payer, with their children named', () => {
         // A family with two at the school owes once, not twice.
         renderDashboard();

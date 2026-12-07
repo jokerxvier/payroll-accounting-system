@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Admin;
 
 use App\Models\Pas\School;
+use App\Services\CurrencyService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -31,6 +32,7 @@ final class StoreSchoolRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'base_currency' => ['sometimes', 'required', Rule::in(app(CurrencyService::class)->enabledCodes())],
             'name' => ['required', 'string', 'max:255'],
             'slug' => ['required', 'string', 'regex:/^[a-z0-9-]+$/', 'max:255', Rule::unique('pas_schools', 'slug')],
             'domain' => ['nullable', 'string', 'max:255', Rule::unique('pas_schools', 'domain')],

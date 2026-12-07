@@ -1,7 +1,9 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { CalendarDays, Loader2, Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
+import { PayPeriodDatesDialog } from '@/components/admin/pay-period-dates-dialog';
 import { EmptyState } from '@/components/empty-state';
+import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,6 +20,7 @@ import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
+    SelectGroup,
     SelectItem,
     SelectTrigger,
     SelectValue,
@@ -34,20 +37,11 @@ import {
     create as payPeriodsCreate,
     update as payPeriodsUpdate,
 } from '@/routes/admin/pay-periods';
-
-interface PayPeriodRow {
-    id: number;
-    code: string;
-    frequency: 'monthly' | 'semi_monthly';
-    start_date: string;
-    end_date: string;
-    cutoff_date: string | null;
-    status: 'draft' | 'open' | 'closed';
-}
+import type { PayPeriodRow } from '@/types/payroll-run';
 
 interface Props {
     periods: PayPeriodRow[];
-    can: { create: boolean; update: boolean };
+    can: { create: boolean; update: boolean; editDates: boolean };
 }
 
 const STATUS_VARIANT: Record<
@@ -66,6 +60,8 @@ const STATUS_OPTIONS: { value: PayPeriodRow['status']; label: string }[] = [
 ];
 
 export default function PayPeriodsIndex({ periods, can }: Props) {
+    const [dateEditingId, setDateEditingId] = useState<number | null>(null);
+    const dateEditing = periods.find((period) => period.id === dateEditingId);
     const [editing, setEditing] = useState<PayPeriodRow | null>(null);
     const { data, setData, patch, processing, errors, clearErrors, reset } =
         useForm<{ status: PayPeriodRow['status'] }>({ status: 'open' });
@@ -98,7 +94,7 @@ export default function PayPeriodsIndex({ periods, can }: Props) {
     return (
         <>
             <Head title="Pay periods" />
-            <div className="space-y-6 p-4">
+            <PageContainer>
                 <PageHeader
                     title="Pay periods"
                     description="Calendar windows admins can run payroll against. A period must be in `open` status to be selectable on the Generate payroll screen."
@@ -163,12 +159,17 @@ export default function PayPeriodsIndex({ periods, can }: Props) {
                                             <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">
                                                 Status
                                             </TableHead>
-                                            {can.update ? <TableHead /> : null}
+                                            {can.update || can.editDates ? (
+                                                <TableHead>Actions</TableHead>
+                                            ) : null}
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
                                         {periods.map((p) => (
-                                            <TableRow key={p.id}>
+                                            <TableRow
+                                                key={p.id}
+                                                id={`period-${p.id}`}
+                                            >
                                                 <TableCell className="font-mono text-xs">
                                                     {p.code}
                                                 </TableCell>
@@ -199,19 +200,43 @@ export default function PayPeriodsIndex({ periods, can }: Props) {
                                                         {p.status}
                                                     </Badge>
                                                 </TableCell>
-                                                {can.update ? (
+                                                {can.update || can.editDates ? (
                                                     <TableCell className="text-right">
-                                                        <Button
-                                                            size="icon"
-                                                            variant="ghost"
-                                                            className="h-7 w-7"
-                                                            aria-label={`Edit ${p.code} status`}
-                                                            onClick={() =>
-                                                                openEdit(p)
-                                                            }
-                                                        >
-                                                            <Pencil className="h-4 w-4" />
-                                                        </Button>
+                                                        <div className="flex justify-end gap-2">
+                                                            {can.editDates && (
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    onClick={() =>
+                                                                        setDateEditingId(
+                                                                            p.id,
+                                                                        )
+                                                                    }
+                                                                    aria-label={`${p.date_edit.allowed ? 'Edit dates' : 'View date restrictions'} for ${p.code}`}
+                                                                >
+                                                                    <CalendarDays className="size-4" />
+                                                                    {p.date_edit
+                                                                        .allowed
+                                                                        ? 'Edit dates'
+                                                                        : 'Dates locked'}
+                                                                </Button>
+                                                            )}
+                                                            {can.update && (
+                                                                <Button
+                                                                    size="icon"
+                                                                    variant="ghost"
+                                                                    className="h-7 w-7"
+                                                                    aria-label={`Edit ${p.code} status`}
+                                                                    onClick={() =>
+                                                                        openEdit(
+                                                                            p,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Pencil className="h-4 w-4" />
+                                                                </Button>
+                                                            )}
+                                                        </div>
                                                     </TableCell>
                                                 ) : null}
                                             </TableRow>
@@ -222,7 +247,15 @@ export default function PayPeriodsIndex({ periods, can }: Props) {
                         </CardContent>
                     </Card>
                 )}
-            </div>
+            </PageContainer>
+
+            {dateEditing && can.editDates && (
+                <PayPeriodDatesDialog
+                    key={`${dateEditing.id}:${dateEditing.revision}`}
+                    period={dateEditing}
+                    onClose={() => setDateEditingId(null)}
+                />
+            )}
 
             <Dialog
                 open={editing !== null}
@@ -266,14 +299,16 @@ export default function PayPeriodsIndex({ periods, can }: Props) {
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {STATUS_OPTIONS.map((o) => (
-                                        <SelectItem
-                                            key={o.value}
-                                            value={o.value}
-                                        >
-                                            {o.label}
-                                        </SelectItem>
-                                    ))}
+                                    <SelectGroup>
+                                        {STATUS_OPTIONS.map((o) => (
+                                            <SelectItem
+                                                key={o.value}
+                                                value={o.value}
+                                            >
+                                                {o.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectGroup>
                                 </SelectContent>
                             </Select>
                             {errors.status ? (

@@ -40,6 +40,7 @@ Route::prefix('schools/{slug}')->group(function () {
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {
+    Route::inertia('workspaces', 'workspaces/index')->name('workspaces.index');
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     Route::get('employees', [EmployeeController::class, 'index'])->name('employees.index');

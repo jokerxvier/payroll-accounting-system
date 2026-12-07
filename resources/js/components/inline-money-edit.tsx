@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react';
 import { Money } from '@/components/money';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CurrencyCode } from '@/contexts/currency-context';
 import { cn } from '@/lib/utils';
 
 interface InlineMoneyEditProps {
@@ -164,7 +165,7 @@ export function InlineMoneyEdit({
                         aria-hidden="true"
                         className="text-sm text-muted-foreground"
                     >
-                        ₱
+                        <CurrencyCode />
                     </span>
                     <Input
                         ref={inputRef}
