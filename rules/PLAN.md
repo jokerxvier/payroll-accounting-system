@@ -2,9 +2,11 @@
 
 Phased delivery plan for the standalone Payroll & Accounting system attached to the existing LMS database.
 
-**Timeline:** 4 months (16 weeks).
+**Original v1 timeline:** 4 months (16 weeks), covering Phases 1–4. Phase 5 and the client-request Phases 6–11 have no committed dates.
 **Stack:** Laravel 13 · Inertia v3 · React 19 · TypeScript · MySQL 8 · Redis · shadcn/ui.
 **Companion docs:** `THEME.md`, `RULES.md`, `CODING_STANDARDS_LARAVEL.md`, `CODING_STANDARDS_REACT.md`.
+
+**Client-request integration — 25 November 2026:** Section 5 includes Phases 6–11 for the eleven requests in *Payroll and Accounting System.docx*. Phase 6 acceptance remains open, Phase 7 is implemented locally, and Phase 8 is implemented, activated and validated locally with client acceptance and separate SSS remediation pending. The user clarified Phase 8 as currency/display configuration and organisation-level enable/disable controls for existing deductions; new UAE statutory modules are outside the selected scope. Approved samples and client/deployment acceptance remain open. This file owns phase status and completion checkboxes. The [request implementation specification](../docs/improvement/payroll-accounting-client-requests.md) owns decisions D1–D9 and Phase 8 follow-ups, work packages W0–W9, implementation references, and validation evidence.
 
 ---
 
@@ -49,6 +51,8 @@ These are deliberately deferred — they are not failures of v1, they are scope 
 - Time-and-attendance integration with biometric devices.
 - Multi-company / multi-branch payroll (one company, one currency).
 - Mobile native app (the responsive web UI works on phones).
+
+**Scope evolution:** These are the original v1 boundaries. The existing multi-tenant implementation remains in place: each organisation keeps separate data, roles, settings, references, and documents. Phase 5 delivers accounting; Phases 6–11 address the later client requests. D1 confirms one fixed base currency per organisation, so PHP and AED organisations can coexist. Transactions in multiple currencies within one organisation and exchange-rate conversion remain outside scope. D2 requires the requested currency and deduction controls for Philippine and UAE organisations together; it does not commission a new UAE statutory payroll engine.
 
 ---
 
@@ -416,12 +420,7 @@ Ordering is load-bearing: the journal must be trustworthy before any document po
       `pas_schools` gained nullable `registered_name` / `tin` /
       `business_address`, which a BIR invoice face requires and the table did
       not carry.
-- [ ] Credit notes and official receipts. Split out of the line above rather
-      than left implied: both are separate BIR document types with their own
-      permits and their own series, and which of them a given school may
-      legally issue is Open Question 1, not something to infer in code. The
-      `DocumentNumberSeries::TYPE_CREDIT_NOTE` and `TYPE_OFFICIAL_RECEIPT`
-      constants already exist, so both are purely additive.
+**Customer credit notes and payment acknowledgements are implemented and validated locally.** Their Finance acceptance is tracked once in Phase 10 below (W7/W8). On 25 November 2026, D6/D7 confirmed configurable internal references and PDF/email payment acknowledgements; official receipts, supplier credits, and cash refunds are outside this release. The removed `DocumentNumberSeries` implementation is not an available foundation. Historical official-issuance questions are not selected release scope.
 - [x] Supplier bills, reusing the invoice engine with the posting direction
       inverted. Delivered by Slice 5 rather than as a slice of its own: the
       single `type`-discriminated `pas_invoices` table meant the AP path —
@@ -652,16 +651,22 @@ subtotals what 8a returns; 8c reads invoices and payments rather than the ledger
       control account with no invoice behind it. Accounting Receivables reads
       the ledger; this reads documents an officer can open and chase. Pinned by
       a test so the divergence is not rediscovered as a bug.
-- [ ] Aged Receivables (summary + detail), Customer Statement, Invoice Register,
+- [ ] Aged Receivables (summary + detail), Invoice Register,
       Outstanding Invoices, Receipts Report, Credit Notes Report.
+
+      Customer Statement is now tracked in Phase 10 (W9), together with the
+      newly requested Supplier Statement. This removes duplicate tracking,
+      not the requirement. Receipt documents/email and credit-note workflows
+      are W8/W7; the separate summary reports above remain in Slice 8c.
 
       Invoice Register needs rethinking after the 2026-08-30 numbering
       removal: a register is a list of issued serials, and there are no
       serials now. It becomes a list of approved documents keyed by id, or it
       waits for numbering to come back.
 
-      Credit Notes Report stays blocked behind Open Question 1, same as the
-      credit-note document itself.
+      Credit Notes Report remains a separate pending report. Its document
+      foundation is now implemented in Phase 10b; it is no longer blocked
+      on the credit-note scope decision.
 
 #### Slice 9 — Backlog recording (opening balances)
 Split from Slice 8 rather than folded into it: the statements read the ledger,
@@ -1189,6 +1194,165 @@ rather than followed.
 **Explicit non-goals for Phase 5:** bank feeds and reconciliation, multi-currency, budgeting,
 fixed-asset depreciation schedules.
 
+### Phase 6 — Existing Feature Validation and Scope Decisions
+
+**Status:** In progress (25 November 2026). **Work package:** W0. **Purpose:** establish what the client can already use and which remaining changes are agreed.
+
+Phase 6 can begin while the outstanding Phase 4 launch work and Phase 5 reports continue. It does not close either phase. Existing logos, bulk contact/supplier imports, employee exemptions, monthly/quarterly/annual recurrence, and invoice email are validation work, not new feature builds.
+
+The [validation record](../docs/improvement/payroll-accounting-client-requests.md#phase-6-validation-record) records 196 passing Pest tests (691 assertions), 24 passing Vitest tests using temporary dependencies, and local UI inspection. Phase 7 resolved clean dependency installation. HTTPS asset URLs, target-environment scheduler/mail operation, and client acceptance remain open. This evidence does not establish production readiness.
+
+#### Deliverables
+
+- [x] Run targeted existing-feature tests and inspect the local logo, import, exemption, recurrence, and invoice-email screens; distinguish automated coverage from actual delivery/client acceptance.
+- [ ] Compare the deployed version with the reviewed repository and demonstrate the existing features using the intended roles, organisation, sample records, and a test inbox.
+- [ ] Check storage, scheduler, queue, and mail prerequisites; link confirmed deployment gaps to the existing launch/Slice 13 tasks rather than rebuilding functionality.
+- [x] Record the user's D1–D9 answers in the request specification, including the joint Philippines/UAE launch and the later clarification limiting D2 to organisation deduction controls.
+- [ ] Obtain named business reviewers, acceptance participants, and approved payroll/document examples for the selected currency and enabled/disabled deduction behavior.
+- [x] Confirm original-document appearance expectations after logo/settings changes and record preservation work under D9/W3; new/draft documents use current settings.
+- [x] Resolve the existing frontend manifest/lockfile mismatch and verify a clean Node 22 install/build; completed during Phase 7 without changing existing package versions.
+- [ ] Separate existing-feature acceptance failures from new requests and obtain acceptance for the demonstrated existing flows.
+
+**Gate 6:** Client product owner and HR/Finance accept the existing-feature results and the scope of the next package. A package starts only when its own decisions are resolved; an unrelated open receipt or country decision does not block an agreed Excel or recurrence change.
+
+### Phase 7 — Salary Templates and Recurring Invoice Extensions
+
+**Status:** Implemented locally (25 November 2026); client acceptance and isolated MySQL concurrency verification pending. **Work packages:** W1/W2. **Requests:** P2/A1. **Entry decisions:** D1/D3/D5 and existing D9 roles confirmed; user explicitly authorised Phase 7 implementation.
+
+#### Deliverables
+
+- [x] Change salary export/import together to readable major units with template version 2, explicit PHP currency and organisation identity; retain integer storage and legacy centavo headers. Tenant currency selection remains Phase 8.
+- [x] Preserve whole/fractional salaries, zero, and maximum values through real XLSX round trips; reject mixed headers, invalid precision, overflow, and currency/organisation mismatches. Bind confirmation to the preview's tenant and show readable salary differences.
+- [x] Add semiannual recurring sales invoices while preserving existing monthly, quarterly, and annual dates and claim keys.
+- [x] Add custom every-N-month recurrence (1–120 months) with anchored month-end handling, validation, and next-date previews. Freeze cadence/start/day after any consumed period; permit future template/end-date/pause edits. Re-read and lock the schedule during updates and each generation step.
+- [x] Run targeted Pest/Vitest regression coverage for dates, retries, deleted drafts, end dates, existing pause/resume, tenant boundaries, and draft-only/manual-approval behavior; pass build, types, PHPStan, and affected-file formatting/lint checks.
+- [ ] Verify simultaneous generation/update behavior on a dedicated MySQL test database and obtain client salary/recurrence acceptance. Confirm any UAE timezone requirement before country acceptance.
+
+Implementation and verification details are recorded in the [Phase 7 record](../docs/improvement/payroll-accounting-client-requests.md#phase-7-implementation-record). The nullable `interval_months` migration is applied locally; deployment must apply it before enabling the updated recurrence controls. No schedules or payroll amounts were changed during local UI inspection.
+
+**Gate 7:** Client HR/Finance accepts exact salary round trips (`59,000` and `59,000.50`) and approved recurrence examples. Existing templates/schedules remain compatible under the recorded decisions. W1 and W2 can be validated independently; the joint Philippines/UAE launch gate still applies.
+
+### Phase 8 — Organisation Currency and Contribution Policies
+
+**Status:** Implemented, activated and validated locally (25 November 2026); client acceptance and separate SSS repair/Finance reconciliation pending. **Work packages:** W3/W4. **Requests:** P3/P4/A5. **Entry decisions:** D1/D2/D9. Scope is currency/display configuration and enable/disable controls for existing deductions. WPS, new UAE pension/end-of-service engines and other country-specific modules are not prerequisites or selected deliverables.
+
+#### Deliverables
+
+- [x] Review existing currency/contribution behavior and run focused regression checks; record gaps and outstanding decisions in the [Phase 8 review](../docs/improvement/payroll-accounting-client-requests.md#phase-8-review-and-decisions). 240 Pest tests (742 assertions) and 33 Vitest tests passed; official-rate correctness is not established by those checks.
+- [x] Implement D1's fixed base currency per organisation (PHP/AED/USD), shared by payroll/accounting, with no FX conversion. User confirmed permanent locking from first saved monetary data, including salary amounts, recurring templates and drafts; preserve existing values as PHP without conversion. Default to currency codes, retaining identity in amount-only documents/exports.
+- [x] Extend currency settings (29 November 2026) with a shared platform-admin Currencies page in Payroll, Accounting and Administration Settings. Add/enable approved two-decimal currencies from a reviewed local catalog; retain PHP/AED/USD defaults, immutable currency definitions and existing school locks. Disabled currencies prevent new selection while assigned schools, financial records, PDFs and Excel remain usable. Validate permissions, new-currency exports, locking and desktop/mobile interaction; apply the additive local registry migration. 730 frontend tests, targeted PHP/guardrail suites, browser interaction, PHPStan, TypeScript and the production build passed.
+- [x] Add organisation currency and symbol/code/hidden display preferences; centralize formatting across screens, payslips, invoices, exports, reports, email, and payment interfaces.
+- [x] Preserve issued-document appearance through immutable artifacts or branding/template/display snapshots; retain referenced logos after replacement/removal and use current settings only for new/draft documents.
+- [x] Persist currency on relevant financial records, backfill historical records as PHP without conversion, and refuse inconsistent linked currencies or unsupported payment-provider paths.
+- [x] Add organisation-scoped, effective-dated enable/disable controls for existing contributions, including SSS, PhilHealth, Pag-IBIG and BIR withholding. Preserve existing Philippine settings and employee exemptions; currency selection must not change switches automatically. Platform administrators alone maintain shared rates; organisation administrators manage their own settings/exceptions. Distinguish recorded non-applicability from employer-paid employee shares, require reasons/effective dates, and calculate dependent tax from the selected treatment.
+- [x] Preserve shared contribution catalogs and unaffected Philippine results; capture applied policy/rate and input versions, enforce stale-job guards, and prevent later settings from changing finalized payroll.
+- [x] Implement corrected 10% employer SSS seed and an explicit, audited `payroll:correct-sss-2025` repair command with dry-run impact reporting, exact legacy fingerprint, computing-run guard and computed-run regeneration requirement.
+- [x] Run the local read-only SSS impact report: legacy rate row 2 and six posted runs require review; historical results remain unchanged.
+- [ ] Apply the separately authorised SSS repair and obtain Finance approval for specific historical adjustments. Regenerate eligible draft/computed runs when affected; preserve finalized history.
+- [x] Apply all four additive Phase 8 migrations locally (batch 27), repair the MySQL index-name issue without dropping data, and validate the running app. Fingerprints confirm all 542 pre-existing rows across 20 tables unchanged; both organisations retain locked PHP. The live tenant switch and unchanged-settings save passed. Post-activation: 125 backend tests/441 assertions, seven updated frontend tests, PHPStan, TypeScript, formatting and production build pass.
+- [x] Add automated currency, enabled/disabled deduction, employee-share treatment and finalized-history checks. 2,033 backend tests (7,946 assertions; one skipped) and 515 frontend tests pass, alongside PHPStan, TypeScript, formatting and production build.
+- [ ] Obtain client acceptance of currency and enabled/disabled deduction examples for Philippine and UAE organisations in the same launch. Confirm tenant isolation, employee/employer shares, dependent calculations and history protection. Prevent PHP monetary thresholds from applying to AED/USD amounts; new UAE statutory calculations are separate scope.
+
+**Gate 8:** HR/Finance accepts the requested currency/display and deduction controls for Philippine and UAE organisations; migration rehearsal preserves existing totals, references, currency identity, and issued appearance. Reconcile and approve explicit SSS corrections separately from unchanged historical records. Settings and documents remain tenant-scoped, and unsupported payment currency paths are refused clearly. New UAE-specific modules or gateway integrations do not block acceptance of these controls.
+
+### Phase 9 — Safe Payroll Date Editing
+
+**Status:** Implemented, activated and validated locally (25 November 2026); MySQL overlap/submission races validated and corrected during Phase 11 (29 November). Client acceptance and production-sized performance checks remain. All P9-1–P9-5 recommendations confirmed. **Work package:** W5. **Request:** P5. **Entry decisions:** D4/D9 and the Phase 8 currency/policy snapshot interfaces. See the [Phase 9 implementation record](../docs/improvement/payroll-accounting-client-requests.md#phase-9-implementation-record).
+
+#### Deliverables
+
+- [x] Review date/status controls, calculation/document revision guards, roles and shared-period behavior. 134 baseline backend tests passed (335 assertions); the missing date editor and demo deletion/approval bypass were recorded for implementation.
+- [x] Resolve P9-1–P9-5: the user confirmed calendar months/halves, no new/edited overlaps, optional approval-target cutoff, refreshed calculation inputs and required submit/approve/post.
+- [x] Allow administrators to edit earning-period start/end and cutoff only while every affected run is draft/computed; do not add a payment-date field or rewrite actual processing timestamps.
+- [x] Apply role/state checks to the period and every run sharing it; lock affected records and reject edits during computation or when any affected run is protected.
+- [x] Invalidate draft totals/documents and reuse generation steps to recalculate affected runs; reject obsolete calculation/PDF jobs and ZIP publication, and prevent submitting/posting stale calculations. Provide failure/retry feedback.
+- [x] Block edits when any affected run is computing, pending approval, approved, posted, or voided; no return-to-draft workflow is included in this change.
+- [x] Close the protected-run demo deletion loophole; manually reopening a period must not bypass shared-run history protections. Preserve issued archives and execution history.
+- [x] Require submit → administrator approval → post, remove direct posting of computed payroll, and test date edits against permitted posting paths.
+- [x] Validate 2,387 backend tests (10 skipped; 10,825 assertions), 543 frontend tests, code checks and production build. Apply the additive local revision migration and verify all 542 pre-existing rows remain unchanged.
+- [x] Create the requested AED Demo School with three separate fictional employees, SELECT-only staff source, fixed AED currency, explicit demo deduction settings and an open November period. Verify tenant isolation and unchanged original records.
+- [x] Enable the local Redis queue and start Horizon; generate November AED payroll run #14. All three jobs completed, total net pay AED 26,500.50, no calculation errors; leave computed for review without submitting, approving or posting.
+- [x] Validate isolated MySQL overlap, date-edit/submission and generation races in Phase 11; current locking reads reject overlapping periods and generation after a concurrent protected-run submission.
+- [ ] Complete HR/Finance acceptance and production-sized payroll/ZIP performance checks. Drain/restart workers when rolling out the updated job payloads.
+
+**Gate 9:** HR/Finance accepts eligible edits and recalculation; shared periods, posting races, effective-date boundaries, and failed jobs cannot change protected payroll or leave postable stale totals.
+
+### Phase 10 — Accounting Documents and Statements
+
+**Status:** Configurable numbering, customer credit notes, payment acknowledgements and customer/supplier statements implemented, activated and validated locally (29 November 2026). Finance acceptance and rollout remain pending. **Work packages:** W6/W7/W8/W9. **Requests:** A2/A4 and the receipt portion of A6. **Entry decisions:** D6/D7/D8/D9 and D1's currency contract. This phase owns the outstanding customer statement, credit-note, and receipt tasks referenced by Phase 5; other Slice 8 reports remain there.
+
+#### Slice 10a — Configurable Numbering
+
+- [x] Implement organisation/type series settings for internal-reference prefixes, width, starting numbers, and reset policy, retaining draft-time allocation and existing references. Keep supplier-provided invoice references separate.
+- [x] Use atomic allocation and database uniqueness enforcement; preserve existing/imported references and audit settings changes.
+- [x] Test concurrent first allocation, collisions, backdating, resets, and rollback/retry. Official issuance numbering is outside this release.
+
+#### Slice 10b — Customer Credit Notes
+
+- [x] Review existing invoice/payment/accounting flows and prepare the [credit-note implementation plan](../docs/improvement/customer-credit-notes-plan.md), centred on an **Add Credit Note** action on the original invoice. Record existing foundations, new work, decisions, implementation slices and acceptance examples; no application changes made.
+- [x] Record user acceptance of the recommended credit, tax, allocation, cancellation and role decisions (26 November 2026).
+- [ ] Complete client Finance rollout acceptance of organisation-specific examples and document appearance.
+- [x] Implement customer credit-note approval, linkage/allocation, balanced posting, and void/reversal history with the existing maker/approver role boundaries.
+- [x] Integrate credits into invoice balances, receivables reports and payment limits without double application; retain dated credit/allocation/reversal activity for Slice 10d statements. Supplier credits and cash refunds remain outside scope.
+- [x] Keep the Add Credit Note amount/reason flow, archive issued PDFs, and provide tracked optional manual email with deliberate resend protection.
+- [x] Protect invoice/payment updates, deletion and cancellation against stale state and credit-history bypasses; retain original posting accounts when recording later cash payments.
+- [x] Complete local activation, preservation comparisons, regression checks and isolated MySQL concurrency validation. See the [implementation and validation record](../docs/improvement/customer-credit-notes-plan.md#implementation-and-validation--26-november-2026). Three additive migrations applied; all 662 original records across 18 tables unchanged. AED demo invoice 27 and credit 1 demonstrate 1,000 total, 200 credit, 800 due and zero cash; original invoice/archive unchanged. All six isolated MySQL races passed, including older read snapshots and period closure.
+
+#### Slice 10c — Payment Acknowledgements and Email
+
+- [x] Review existing payment, archive, numbering and delivery foundations; validate focused regressions and record the [W8 review and confirmed PA1–PA5 decisions](../docs/improvement/payroll-accounting-client-requests.md#w8-review--26-november-2026).
+- [x] Confirm PA1–PA5 before implementation (26 November 2026): customer receipts only; one on-demand acknowledgement with manual email; gross customer-facing amounts; preserved VOID history with sending blocked; existing posted payments eligible.
+- [x] Build an on-demand payment acknowledgement from a posted customer payment, including allocations, gross amount and advances; add archived PDF download and optional manual email on the existing payment screen. Official receipts are outside this release.
+- [x] Freeze organisation branding and customer details at first issue; support validated recipient override, queued/sent/failed/cancelled history and intentional resend. Preserve original bytes and show VOID downloads while cancelling pending emails and blocking new sends.
+- [x] Ensure email failures/retries never undo or duplicate financial posting. Validate partial and multi-invoice payments, advances, gateway fees, closed-period historical payments, tenant/role isolation and atomic archive/number allocation.
+- [x] Complete local activation and preservation checks: two additive tables, all 677 original records across 22 tables unchanged, four isolated MySQL races passed, and AED demo payment 21 / acknowledgement 1 (`PA-2026-00001`) verified in desktop/mobile screens and PDF. See the [W8 implementation record](../docs/improvement/payroll-accounting-client-requests.md#w8-implementation-and-validation--29-november-2026).
+- [ ] Complete Finance document acceptance and actual delivery to an authorised test inbox; automated mail tests use fakes and no real acknowledgement email was sent during implementation.
+
+#### Slice 10d — Customer and Supplier Statements
+
+- [x] Review existing reporting, payment/credit/opening history and document archives; validate focused regressions and record the [W9 review](../docs/improvement/payroll-accounting-client-requests.md#w9-review--29-november-2026). D8/D9 remain confirmed; 137 tests / 468 assertions passed without statement code or business-data changes.
+- [x] Confirm ST1–ST4 (29 November 2026): separate balances plus informational net position; explicit Save statement with frozen PDF/Excel; block affected issuance for unresolved history; use existing opening invoices/bills and flag other legacy balances. No new opening credit/advance import.
+- [x] Implement separate receivable/payable statements with approved opening/activity/closing balances and PDF/Excel exports, without silently netting contacts that have both roles.
+- [x] Reconstruct balances at the cutoff from business-dated activity, including later-entered backdated postings; handle dated payments, allocations, voids, and reversals rather than using today's paid totals.
+- [x] Archive issued statement copies with their reporting range and generation time; regeneration creates a new version and never overwrites the issued copy.
+- [x] Reconcile contact opening items to ledger openings without double-counting or inventing contact ownership for an unallocated control-account balance. Missing or inconsistent evidence blocks affected issuance; unattributed manual/opening balances remain internal warnings. Future imports pin their opening source/date; no historical backfill.
+- [x] Verify screen/PDF/Excel agreement, organisation isolation, advances, and customer credits. Three additive migrations applied locally; all 692 original records across 24 tables unchanged. Five isolated MySQL races passed. AED demo statements `SOA-2026-00001`–`00003` and desktop/mobile downloads verified; see the [W9 implementation record](../docs/improvement/payroll-accounting-client-requests.md#w9-implementation-and-validation--29-november-2026).
+- [ ] Complete Finance acceptance of organisation-specific customer/supplier statements and reconciled opening examples before rollout.
+
+#### Follow-up — Direct statement email and linked credit-note reissue
+
+- [x] Implement direct saved-statement PDF email with recipient confirmation, explicit resend, immutable attachments, tenant/role checks and delivery history (30 November 2026). Duplicate requests do not send twice; missing or corrupt archives block sending.
+- [x] Implement credit-note Void & Reissue as one transaction: reverse the original and its active allocations, create a linked replacement draft, and preserve cash payments and original history. Replacement approval remains explicit; it does not send email automatically.
+- [x] Apply the two additive local migrations and validate 119 related PHP tests / 1,033 assertions, 50 frontend tests, and two browser workflows / 52 assertions. Types, PHPStan, targeted lint/format checks and the production asset build passed. The separate client Word guide includes screenshots and walkthrough steps for both features.
+- [ ] Complete client review and target-environment deployment; verify SOA delivery to an authorised real inbox. Browser and backend mail evidence uses a test transport. No actual external email was sent.
+
+**Gate 10:** Finance accepts internal numbering, customer credits, payment acknowledgements, and statements against approved documents and reconciled balances. W7/W8 consume W6 when numbered. Statement design need not wait for acknowledgement email; final acceptance includes W7 credits and issued archives. Independent increments do not replace the joint Philippines/UAE launch. Acceptance of this phase does not complete unrelated Phase 5 reports.
+
+### Phase 11 — Integrated Acceptance and Rollout
+
+**Status:** In progress, 29 November 2026. The eleven document requests have implemented paths under confirmed decisions. Local validation and reproduced tenant/history/concurrency/UI fixes are complete; dependency advisories, CI LMS fixtures, target-environment checks and client acceptance still block rollout. **Scope:** all selected Phases 6–10 packages and existing-feature regressions. Review/validation can proceed while client gates remain open; rollout requires them. See the [Phase 11 review](../docs/improvement/payroll-accounting-client-requests.md#phase-11-review-and-validation--29-november-2026).
+
+#### Deliverables
+
+- [x] Add the requested Accounting and Payroll tax reports to their Reports hubs with school-scoped permissions, date filters, pagination, PDF/Excel downloads and preserved centavos. Accounting reads posted VAT control-account movements by journal date, including credits, adjustments and dated reversals; opening entries are excluded and net movement is not labelled as tax payable. Payroll reads approved/posted payslip snapshots by period end and separates employee and school-paid withholding. Both reports and their PDF/Excel downloads include selected-range and calendar-year-to-date totals through the selected end date; whole export amounts omit .00 while actual centavos remain. Verify school isolation, safe spreadsheet text, amount/export parity, malformed dates, desktop/mobile layouts and school logos without changing live financial records.
+- [x] Add the requested private supplier-document attachments to bills: PDF/JPEG/PNG/WebP files on create, edit and detail pages, authenticated view/download, draft-only removal and additional uploads after approval without financial changes. Enforce 10 MB per file, 20 MB per upload and 10 files per bill, school/bill access checks, verified contents, audited metadata and rollback cleanup. Apply the additive local attachment migration with all 33 existing invoice values/statuses preserved; validate isolated upload, authorization, rollback and browser workflows.
+- [x] Implement the separately approved customer-invoice Void & Reissue workflow: review editable copied details with a required reason and void date, atomically reverse the eligible original and create a newly numbered linked draft, preserve original archives and recurring claims, prevent duplicate replacements, and require approval before manual sending. Apply the additive local linkage migration with all 33 existing invoice values/statuses preserved; verify isolated backend, browser and frontend workflows, including payment/credit guards, school isolation, rollback, correction chains and mobile layout.
+- [x] Implement the separately approved school-access extension: platform administrators assign/revoke school administrators, school administrators assign/revoke their school's payroll approvers, and explicit assignments survive LMS login. Keep approver review/approval separate from posting/voiding, block approving self-prepared payroll, audit access changes, and preserve tenant boundaries and finalized payroll history. Apply the additive local assignment migration; validate 2,669 backend/browser tests (10 existing skips) and 609 frontend tests, plus the local seeder-routing regression.
+- [x] Prepare the requested 30 November PHP/AED demonstration with fictional staff sources, eight school logins, independent December approval examples, empty January earning periods, accounting examples, saved PDF/Excel documents and private walkthrough. Preserve existing financial rows; leave prepared payroll pending approval. Isolate the legacy demo seeder tests and remove automatic local invocation after detecting writes to four existing LMS demo accounts.
+- [x] Reconcile all eleven Word-document requests against current implementation and the user's confirmed refinements; update remaining acceptance work without adding new country engines or official-receipt scope.
+- [x] Fix reproduced cross-school contact-import previews, stale invoice-email status writes, five payroll/recurrence snapshot races, mobile credit-note clipping and country-specific wording. Preserve existing financial history.
+- [x] Validate 2,620 PHP/browser tests (10 existing skips; 12,335 assertions), 597 frontend tests, code checks/build, and nine isolated MySQL races. Existing numbering/credit/acknowledgement/statement race evidence remains recorded in Phase 10. The nine new races are a separate guarded harness, not default SQLite CI coverage.
+- [x] Validate a clean source copy with fresh locked dependency installs, generated routes, production build, frontend checks and 597 tests. Fix CI route-generation/build/browser setup. This does not establish a green hosted backend job.
+- [ ] Add synthetic LMS test data for hosted CI; a clean no-LMS guardrail run currently passes 2 and errors on 17 read-dependent tests. Preserve the LMS safety assertions and never import real school data. Run the reviewed release through hosted CI.
+- [ ] Review and approve dependency security updates; the current locked packages have outstanding Composer/npm advisories. Re-run audits and regression checks after approved changes.
+- [ ] Rehearse additive migrations and backfills on nonproduction data; reconcile counts, amounts, references, currencies, and organisation ownership, with a compatible rollback or roll-forward plan.
+- [ ] Compare generated documents with approved samples and test scheduling, queues, and email through a test recipient.
+- [ ] Obtain client acceptance for every selected request; record explicit deferrals separately from completed work.
+- [ ] Resolve applicable Phase 4 launch and Phase 5 mail/scheduler prerequisites, update user/admin guidance, and enable the release per organisation.
+- [ ] Monitor generation/import/mail failures, duplicate references, and statement reconciliation after rollout; record outcomes and follow-up defects.
+
+**Gate 11:** Client authorizes the rollout after reconciliation, regression, deployment, and document acceptance evidence. No original phase or deferred feature becomes complete solely because the client-request release is accepted.
+
 ---
 
 ## 6. Cross-Cutting Concerns
@@ -1239,8 +1403,15 @@ These don't belong to a single phase — they are present throughout.
 | End of Week 8 | Computation engine validated against reference cases | Client (HR/Finance) + Dev |
 | End of Week 12 | Batch run + payslip + Excel import demo | Client + Dev |
 | End of Week 16 | Production launch sign-off | Client |
+| Phase 5 | Existing accounting slice criteria; remaining reports and deployment prerequisites tracked in Section 5 | Client Finance + Dev |
+| Phase 6 | Existing-feature acceptance and decisions for the next package | Client product owner + HR/Finance + Dev |
+| Phase 7 | Exact salary round trips and recurrence examples | Client HR/Finance + Dev |
+| Phase 8 | Currency history, migration reconciliation, and organisation deduction controls | Client HR/Finance + Dev |
+| Phase 9 | Safe payroll edits with no stale or protected-result changes | Client HR/Finance + Dev |
+| Phase 10 | Selected numbering, credit, receipt, and statement slices accepted | Client Finance + Dev |
+| Phase 11 | Integrated acceptance and organisation rollout approval | Client + Dev |
 
-Each gate requires written sign-off (email is fine) before the next phase begins. Schedule slips at a gate are surfaced before the next phase starts, not at the end of the project.
+Each gate requires written sign-off (email is fine). The original v1 gates follow their historical sequence. Phases 6–11 use the explicit package dependencies in Section 5: independent agreed work may proceed while unrelated decisions remain open, but dependent work and release cannot bypass their gates. Surface gate delays before affected work starts.
 
 ---
 
@@ -1256,6 +1427,12 @@ Each gate requires written sign-off (email is fine) before the next phase begins
 | Standardized payslip format mockup or reference | End of Week 9 | Phase 3 payslip work delayed |
 | UAT participants and schedule | End of Week 13 | Phase 4 UAT compressed |
 | Production environment access (DNS, SSL, DB) | End of Week 14 | Launch slips |
+| D1 currency scope and historical-record behavior; D3 salary template examples | Before W1; D1 before W3 | Ambiguous amounts or unsafe currency migration |
+| D2 selected organisation deduction settings and approved employee/employer examples; D9 roles confirmed | W4 acceptance for both launch organisations | Incorrect configured behavior or unauthorised settings changes |
+| D4 payroll date/state rules and D5 recurrence examples | Before W5 and W2 respectively | Unsafe recalculation or incorrect billing dates |
+| D6 internal-numbering samples and D7 approved customer credit/payment acknowledgement examples | Before W6/W7/W8 | Wrong document scope or incompatible references |
+| D8 customer/supplier statement examples, including historical dates and openings | Before W9 | Statements cannot be reconciled or accepted |
+| D9 acceptance participants and test organisation/inbox; issued appearance preservation confirmed | Phase 6; before each affected package and Gate 11 | Existing-feature verification and rollout acceptance delayed |
 
 If any of these slip by more than one week, the corresponding phase shifts and a revised plan is issued.
 
@@ -1295,6 +1472,8 @@ These are decisions deferred to early phases — listed here so they aren't forg
 10. **Backup payroll officer.** Two-person sign-off for approval, or single approver?
 
 Decisions go in `docs/decisions/` as ADRs (Architecture Decision Records), one per question, dated and signed.
+
+**Client-request decisions D1–D9:** the [decision register](../docs/improvement/payroll-accounting-client-requests.md#decisions-required-before-coding) records the user's 25 November 2026 decisions on fixed tenant currency, exact Excel amounts, draft/computed period edits, month-based recurrence, internal numbering, customer credits/payment acknowledgements, business-date statements with archives, roles, and issued appearance. Both Philippine and UAE organisations need the requested currency and deduction controls at launch. The later D2 clarification excludes unrequested UAE-specific modules from the acceptance gate. These identifiers are distinct from the historical numbered questions above. Approved examples for selected settings and client/deployment acceptance remain prerequisites for affected packages.
 
 ---
 
@@ -1360,19 +1539,27 @@ Phase 5: Invoicing & Accounting (post-v1, see Section 5)
   S3  Payroll → GL posting seam (pays off the Section 11 debt)     [shipped]
   S4  Contacts                                                     [shipped]
   S5  Sales invoices (AR) — BIR numbering, VAT, PDF                [shipped]
-      (credit notes + official receipts split out, pending Open Question 1)
+      (credit notes delivered in Phase 10; official receipts outside release scope)
   S6  Supplier bills (AP)                                          [shipped]
       (delivered by Slice 5's shared invoice table; Slice 7 added the
        sidebar entry that made bills reachable)
   S7  Payments & allocation                                        [shipped]
   S8  Financial reports
+
+Client-request delivery (no committed dates; Section 5 owns status)
+  Phase 6   Existing feature validation and scope decisions       W0
+  Phase 7   Salary templates and recurrence extensions            W1–W2
+  Phase 8   Organisation currency and contribution policies        W3–W4
+  Phase 9   Safe payroll date editing                              W5
+  Phase 10  Accounting numbering, credits, receipts, statements     W6–W9
+  Phase 11  Integrated acceptance and rollout
 ```
 
 ---
 
 ## 13. Living Document
 
-This plan is the contract for v1 delivery. It will be updated as the project moves through each phase:
+This plan owns phase status for the original v1 delivery, Phase 5 accounting, and the client-request Phases 6–11. The request specification supplies detailed work packages and decisions; `MILESTONES.md` mirrors the client-facing gates. Update these links and gates as work progresses:
 
 - After each gate, the corresponding section gets a "shipped" annotation noting any deferrals
 - Risks that materialize move from Section 9 to a "Resolved" subsection with what happened
