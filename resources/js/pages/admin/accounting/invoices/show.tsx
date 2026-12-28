@@ -67,6 +67,7 @@ import {
 } from '@/routes/admin/invoices';
 import { show as journalShow } from '@/routes/admin/journal-entries';
 import { show as paymentShow } from '@/routes/admin/payments';
+import { TAX_MODE_LABELS } from '@/types';
 import type { InvoiceDetail } from '@/types';
 
 interface Props {
@@ -406,8 +407,9 @@ function InvoiceShowContent({ invoice }: Props) {
                         <CardHeader>
                             <CardTitle>Lines</CardTitle>
                             <CardDescription>
-                                Amounts shown are net of VAT. The tax is
-                                totalled once, below.
+                                {invoice.tax_mode === 'none'
+                                    ? 'This document is outside VAT.'
+                                    : 'Unit prices are as entered. Amounts are before tax, which is shown per line and totalled below.'}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="p-0">
@@ -428,7 +430,10 @@ function InvoiceShowContent({ invoice }: Props) {
                                                 Unit price
                                             </TableHead>
                                             <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">
-                                                VAT
+                                                Tax rate
+                                            </TableHead>
+                                            <TableHead className="text-right text-xs tracking-wide text-muted-foreground uppercase">
+                                                Tax amount
                                             </TableHead>
                                             <TableHead className="text-right text-xs tracking-wide text-muted-foreground uppercase">
                                                 Amount
@@ -463,6 +468,14 @@ function InvoiceShowContent({ invoice }: Props) {
                                                 <TableCell className="text-right">
                                                     <Money
                                                         amount={
+                                                            line.line_tax_centavos /
+                                                            100
+                                                        }
+                                                    />
+                                                </TableCell>
+                                                <TableCell className="text-right">
+                                                    <Money
+                                                        amount={
                                                             line.line_net_centavos /
                                                             100
                                                         }
@@ -487,28 +500,40 @@ function InvoiceShowContent({ invoice }: Props) {
                             </CardHeader>
                             <CardContent>
                                 <dl className="space-y-2 text-sm">
-                                    <TotalRow
-                                        label="VATable sales"
-                                        centavos={
-                                            invoice.vatable_sales_centavos
-                                        }
-                                    />
-                                    <TotalRow
-                                        label="VAT-exempt sales"
-                                        centavos={
-                                            invoice.vat_exempt_sales_centavos
-                                        }
-                                    />
-                                    <TotalRow
-                                        label="Zero-rated sales"
-                                        centavos={
-                                            invoice.zero_rated_sales_centavos
-                                        }
-                                    />
-                                    <TotalRow
-                                        label="VAT"
-                                        centavos={invoice.vat_centavos}
-                                    />
+                                    {invoice.tax_mode === 'none' ? (
+                                        <TotalRow
+                                            label="Subtotal"
+                                            centavos={
+                                                invoice.total_centavos -
+                                                invoice.vat_centavos
+                                            }
+                                        />
+                                    ) : (
+                                        <>
+                                            <TotalRow
+                                                label="VATable sales"
+                                                centavos={
+                                                    invoice.vatable_sales_centavos
+                                                }
+                                            />
+                                            <TotalRow
+                                                label="VAT-exempt sales"
+                                                centavos={
+                                                    invoice.vat_exempt_sales_centavos
+                                                }
+                                            />
+                                            <TotalRow
+                                                label="Zero-rated sales"
+                                                centavos={
+                                                    invoice.zero_rated_sales_centavos
+                                                }
+                                            />
+                                            <TotalRow
+                                                label="VAT"
+                                                centavos={invoice.vat_centavos}
+                                            />
+                                        </>
+                                    )}
                                     <div className="flex items-center justify-between border-t pt-2 text-base font-medium">
                                         <dt>Total</dt>
                                         <dd>
@@ -575,10 +600,8 @@ function InvoiceShowContent({ invoice }: Props) {
                                     <DetailRow label="Reference">
                                         {invoice.reference ?? '—'}
                                     </DetailRow>
-                                    <DetailRow label="Prices">
-                                        {invoice.is_vat_inclusive
-                                            ? 'VAT-inclusive'
-                                            : 'VAT-exclusive'}
+                                    <DetailRow label="Tax">
+                                        {TAX_MODE_LABELS[invoice.tax_mode]}
                                     </DetailRow>
                                     <DetailRow label="Ledger">
                                         {invoice.journal_entry ? (

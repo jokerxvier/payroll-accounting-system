@@ -31,7 +31,7 @@ it('sends the saved statement PDF after confirmation and records a deliberate re
     $this->actingAs($actor);
     $contact = Contact::factory()->customer()->create(['name' => 'Demo Family — Tuition Example', 'email' => 'client-verification@example.test']);
     $draft = app(CreateInvoiceDraft::class)->execute([
-        'type' => 'sales', 'contact_id' => $contact->id, 'issue_date' => '2026-11-25', 'due_date' => '2026-11-30', 'is_vat_inclusive' => false,
+        'type' => 'sales', 'contact_id' => $contact->id, 'issue_date' => '2026-11-25', 'due_date' => '2026-11-30', 'tax_mode' => 'exclusive',
     ], [[
         'description' => 'Fictional outstanding tuition', 'quantity' => '1', 'unit_price_centavos' => 800_000,
         'account_id' => ChartOfAccount::query()->where('code', '4100')->firstOrFail()->id, 'tax_rate_id' => null,

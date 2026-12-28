@@ -33,7 +33,7 @@ const schedule: RecurringInvoiceEditable = {
     contact_id: 1,
     lms_student_id: null,
     reference: null,
-    is_vat_inclusive: false,
+    tax_mode: 'exclusive',
     notes: null,
     terms: null,
     frequency: 'custom',

@@ -39,7 +39,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property ?int $lms_student_id
  * @property ?string $student_name
  * @property ?string $reference
- * @property bool $is_vat_inclusive
+ * @property string $tax_mode Copied onto every generated invoice; one of Invoice::TAX_MODES
  * @property ?string $notes
  * @property ?string $terms
  * @property string $frequency
@@ -97,7 +97,7 @@ final class RecurringInvoice extends Model
 
     protected $table = 'pas_recurring_invoices';
 
-    protected $attributes = ['interval_months' => null];
+    protected $attributes = ['interval_months' => null, 'tax_mode' => Invoice::TAX_MODE_EXCLUSIVE];
 
     /** @var list<string> */
     protected $fillable = [
@@ -109,7 +109,7 @@ final class RecurringInvoice extends Model
         'lms_student_id',
         'student_name',
         'reference',
-        'is_vat_inclusive',
+        'tax_mode',
         'notes',
         'terms',
         'frequency',
@@ -139,7 +139,6 @@ final class RecurringInvoice extends Model
         return [
             'lms_student_id' => 'integer',
             'contact_id' => 'integer',
-            'is_vat_inclusive' => 'boolean',
             'day_of_month' => 'integer',
             'interval_months' => 'integer',
             'starts_on' => 'immutable_date',

@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { CounterpartyPicker } from '@/components/admin/counterparty-picker';
+import { TaxModeSelect } from '@/components/admin/tax-mode-select';
 import InputError from '@/components/input-error';
 import { Money } from '@/components/money';
 import { Button } from '@/components/ui/button';
@@ -49,6 +50,7 @@ import type {
     RecurringInvoiceEditable,
     RecurringInvoiceFormOptions,
     RecurringInvoiceLineDraft,
+    TaxMode,
 } from '@/types';
 import { RECURRING_FREQUENCY_LABELS } from '@/types';
 
@@ -85,7 +87,7 @@ interface FormShape {
     contact_id: number | null;
     lms_student_id: number | null;
     reference: string;
-    is_vat_inclusive: boolean;
+    tax_mode: TaxMode;
     notes: string;
     terms: string;
     frequency: RecurringFrequency;
@@ -123,7 +125,7 @@ function buildDefaults(mode: Mode): FormShape {
         contact_id: s.contact_id,
         lms_student_id: s.lms_student_id,
         reference: s.reference ?? '',
-        is_vat_inclusive: s.is_vat_inclusive,
+        tax_mode: s.tax_mode,
         notes: s.notes ?? '',
         terms: s.terms ?? '',
         frequency: s.frequency,
@@ -270,25 +272,6 @@ export function RecurringInvoiceForm({
                             }
                         />
                         <InputError message={form.errors.reference} />
-                    </div>
-
-                    <div className="flex items-end gap-2 pb-2">
-                        <Checkbox
-                            id="is_vat_inclusive"
-                            checked={form.data.is_vat_inclusive}
-                            onCheckedChange={(checked) =>
-                                form.setData(
-                                    'is_vat_inclusive',
-                                    checked === true,
-                                )
-                            }
-                        />
-                        <Label
-                            htmlFor="is_vat_inclusive"
-                            className="font-normal"
-                        >
-                            Prices include VAT
-                        </Label>
                     </div>
                 </CardContent>
             </Card>
@@ -454,7 +437,16 @@ export function RecurringInvoiceForm({
                         invoice is raised, from the rate in force that day.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="p-0">
+                <CardContent className="space-y-4 p-0">
+                    <div className="px-6">
+                        <TaxModeSelect
+                            value={form.data.tax_mode}
+                            onChange={(value) =>
+                                form.setData('tax_mode', value)
+                            }
+                            error={form.errors.tax_mode}
+                        />
+                    </div>
                     <div className="overflow-x-auto">
                         <Table>
                             <TableHeader>
@@ -472,7 +464,7 @@ export function RecurringInvoiceForm({
                                         Account
                                     </TableHead>
                                     <TableHead className="w-[14%]">
-                                        VAT
+                                        Tax rate
                                     </TableHead>
                                     <TableHead className="sr-only">
                                         Remove
@@ -604,7 +596,13 @@ export function RecurringInvoiceForm({
                                         </TableCell>
                                         <TableCell>
                                             <Select
+                                                disabled={
+                                                    form.data.tax_mode ===
+                                                    'none'
+                                                }
                                                 value={
+                                                    form.data.tax_mode ===
+                                                        'none' ||
                                                     line.tax_rate_id === null
                                                         ? 'none'
                                                         : String(

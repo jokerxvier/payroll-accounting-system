@@ -14,6 +14,15 @@ import type { CurrencyCode, CurrencyDisplay } from '@/types/currency';
 import type { ContactAccountOption, ContactPickerOption } from './contact';
 import type { Paginator } from './pagination';
 
+/** How a document's prices relate to tax. `none` is outside VAT, not exempt. */
+export type TaxMode = 'exclusive' | 'inclusive' | 'none';
+
+export const TAX_MODE_LABELS: Record<TaxMode, string> = {
+    exclusive: 'Tax exclusive',
+    inclusive: 'Tax inclusive',
+    none: 'No tax',
+};
+
 export type InvoiceType = 'sales' | 'purchase';
 
 export type InvoiceStatus =
@@ -121,7 +130,7 @@ export interface InvoiceDetail extends InvoiceRow {
         CreditNoteRow,
         'id' | 'number' | 'status' | 'issue_date' | 'total_centavos'
     >[];
-    is_vat_inclusive: boolean;
+    tax_mode: TaxMode;
     /** The three BIR sales buckets, reported separately on the face. */
     vatable_sales_centavos: number;
     vat_exempt_sales_centavos: number;
@@ -204,7 +213,7 @@ export interface InvoiceEditable {
     reference: string | null;
     issue_date: string;
     due_date: string | null;
-    is_vat_inclusive: boolean;
+    tax_mode: TaxMode;
     notes: string | null;
     terms: string | null;
     lines: InvoiceLineDraft[];

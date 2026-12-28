@@ -11,7 +11,7 @@ const documentLabels: Record<ContactDocumentRow['kind'], string> = {
     invoice: 'Sales invoice',
     bill: 'Supplier bill',
     credit_note: 'Credit note',
-    payment_ack: 'Payment acknowledgement',
+    payment_ack: 'Payment receipt',
     statement: 'Statement',
 };
 

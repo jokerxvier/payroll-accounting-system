@@ -34,7 +34,7 @@ final class SendPaymentAcknowledgementEmail
             $current = PaymentAcknowledgement::query()->where('school_id', $school->id)->where('payment_id', $payment->id)
                 ->lockForUpdate()->findOrFail($acknowledgement->id);
             if (! $payment->isReceipt() || ! $payment->isPosted()) {
-                throw new DomainException('Only acknowledgements of posted, active customer payments can be emailed.');
+                throw new DomainException('Only receipts for posted, active customer payments can be emailed.');
             }
             $existing = PaymentAcknowledgementDelivery::query()->where('school_id', $school->id)
                 ->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
@@ -46,7 +46,7 @@ final class SendPaymentAcknowledgementEmail
                 return $existing;
             }
             $archive = $this->archives->find($current)
-                ?? throw new DomainException('The original acknowledgement archive is unavailable. It cannot be reconstructed.');
+                ?? throw new DomainException('The original receipt archive is unavailable. It cannot be reconstructed.');
             $this->archives->bytes($archive);
             $delivery = PaymentAcknowledgementDelivery::query()->create([
                 'school_id' => $school->id, 'payment_acknowledgement_id' => $current->id,

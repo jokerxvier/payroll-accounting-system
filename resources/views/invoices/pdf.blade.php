@@ -1,17 +1,15 @@
 {{-- The printable face of an invoice or a bill.
 
-     Shares its design with the payslip through
-     `documents/partials/styles.blade.php` — same masthead, same identity rail,
-     same filled band for the figure the document exists to state. What it
-     deliberately does NOT borrow is the payslip's `+ − →` direction marks:
-     money moves three ways on a payslip and one way on an invoice, and a
-     structural device that encodes nothing is decoration.
+     Shares its styles with the payslip through
+     `documents/partials/styles.blade.php`: same masthead, same filled band for
+     the figure the document exists to state.
 
-     Laid out the way a BIR sales invoice is read rather than the way the
-     screen shows it: the three sales buckets stack separately above the VAT,
-     because those are the figures a return is filed from and collapsing them
-     into one "subtotal" would lose the distinction between exempt and
-     zero-rated for good.
+     One layout for every school. What differs by country is the title and the
+     name of the tax number, both set on the organisation page. The amounts run
+     subtotal, tax by rate, total; the sales buckets a BIR return is filed from
+     sit beside them, because merging exempt and zero-rated into one subtotal
+     would lose the distinction for good. A sales document with money owing
+     ends in a payment advice the customer can cut off and send back.
 
      Everything registration-specific renders only when it exists. A school
      prints a clean document rather than empty labels or invented ones —
@@ -31,17 +29,44 @@
     };
 
     $isSales = $invoice->isSales();
-    $title = $isSales ? 'Sales invoice' : 'Purchase bill';
+    $taxMode = $invoice->tax_mode;
+    $outsideVat = $taxMode === \App\Models\Pas\Invoice::TAX_MODE_NONE;
+    $taxIdLabel = $seller?->tax_id_label ?: 'TIN';
+
+    // A document with no tax on it cannot call itself a tax invoice.
+    $title = match (true) {
+        ! $isSales => 'Purchase bill',
+        $outsideVat && $seller?->invoice_title === 'tax_invoice' => 'Invoice',
+        default => \App\Models\Pas\School::INVOICE_TITLES[$seller?->invoice_title] ?? 'Sales invoice',
+    };
     $sellerName = $seller?->registered_name ?: $seller?->name;
 
-    // Only the buckets carrying something, so an ordinary VATable sale is not
-    // padded with two zero rows and a fully exempt invoice shows one line.
-    $buckets = array_filter([
+    $subtotal = $invoice->vatable_sales_centavos
+        + $invoice->vat_exempt_sales_centavos
+        + $invoice->zero_rated_sales_centavos;
+
+    // Only the buckets carrying something, and none at all on a document
+    // outside VAT: its net is parked in the exempt column and is not an
+    // exempt sale.
+    $buckets = $outsideVat ? [] : array_filter([
         'VATable sales' => $invoice->vatable_sales_centavos,
         'VAT-exempt sales' => $invoice->vat_exempt_sales_centavos,
         'Zero-rated sales' => $invoice->zero_rated_sales_centavos,
-        'VAT' => $invoice->vat_centavos,
     ], static fn (int $centavos): bool => $centavos !== 0);
+
+    // Tax by rate, from the lines. The header figure is the one that posted,
+    // so if the lines do not add up to it, print that instead of a breakdown
+    // that disagrees with the ledger.
+    $taxes = [];
+    foreach ($invoice->lines as $line) {
+        if ($line->line_tax_centavos !== 0) {
+            $label = 'VAT '.($line->taxRate?->ratePercentLabel() ?? '');
+            $taxes[$label] = ($taxes[$label] ?? 0) + $line->line_tax_centavos;
+        }
+    }
+    if (array_sum($taxes) !== (int) $invoice->vat_centavos) {
+        $taxes = ['VAT' => (int) $invoice->vat_centavos];
+    }
 
     // Optional, so the template can be rendered directly with nothing but an
     // invoice — which the document tests do. `InvoicePdf` always supplies
@@ -57,6 +82,11 @@
     // paid and then handed null to $peso(), taking the whole render down.
     $paidCentavos = (int) $invoice->amount_paid_centavos;
     $partlyPaid = $paidCentavos !== 0;
+
+    // The figures already carry the code when the school displays it.
+    $totalLabel = $currencyDisplay === 'code' ? 'Total' : 'Total '.$currency;
+    $owing = $invoice->balanceDue()->centavos();
+    $showAdvice = $isSales && ! $invoice->isVoided() && $owing > 0;
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -87,7 +117,7 @@
             vertical-align: top;
         }
         .items .banded td { background: #EEF1F5; }
-        .items .c-desc { width: 46%; }
+        .items .c-desc { width: {{ $outsideVat ? 55 : 46 }}%; }
         .items .c-qty { width: 8%; text-align: right; }
         .items .c-price { width: 19%; text-align: right; }
         .items .c-vat { width: 9%; text-align: right; }
@@ -101,26 +131,38 @@
             color: #5B6675;
         }
 
-        /* Bucket subtotals sit under the amount column they total. */
-        .buckets { width: 55%; margin-left: 45%; margin-bottom: 12px; }
-        .buckets td { font-size: 8.5pt; padding: 2.5px 0; }
-        .buckets .label { color: #5B6675; }
-        .buckets .value {
+        .facts { margin-bottom: 14px; }
+        .facts .who { width: 34%; padding-right: 14px; }
+        .facts .when { width: 39%; padding-right: 14px; }
+        .facts .when .id-name { width: 34%; }
+
+        /* Totals under the amount column, sales summary and terms beside. */
+        .foot .beside { width: 45%; padding-right: 22px; }
+        .foot .figures { width: 55%; }
+        .buckets, .settled { margin-bottom: 12px; }
+        .buckets td, .settled td { font-size: 8.5pt; padding: 2.5px 0; }
+        .buckets .label, .settled .label { color: #5B6675; }
+        .buckets .value, .settled .value {
             text-align: right;
             padding-right: 4px;
             white-space: nowrap;
         }
-
-        .settled { width: 55%; margin-left: 45%; margin-bottom: 12px; }
-        .settled td { font-size: 8.5pt; padding: 2.5px 0; }
-        .settled .label { color: #5B6675; }
-        .settled .value { text-align: right; padding-right: 4px; white-space: nowrap; }
         .settled .balance td {
             border-top: 1px solid #C8CFD8;
             padding-top: 5px;
             font-weight: bold;
             color: #141A24;
         }
+
+        /* The slip a customer cuts off and sends back with the money. The
+           dashes are the cutting line, not decoration. */
+        .advice { margin-top: 20px; border-top: 1.5px dashed #5B6675; padding-top: 12px; page-break-inside: avoid; }
+        .advice-head { font-size: 12pt; font-weight: bold; margin: 0 0 6px; }
+        .advice .to { width: 45%; padding-right: 22px; }
+        .advice .slip td { font-size: 8.5pt; padding: 3px 0; }
+        .advice .slip .label { color: #5B6675; width: 42%; }
+        .advice .slip .owed td { font-weight: bold; }
+        .advice .slip .enclosed td { padding-top: 12px; border-bottom: 1px solid #141A24; }
 
         /* A proforma must never be mistaken for an issued document, and a
            voided one must never be mistaken for a live claim. */
@@ -179,7 +221,6 @@
     </style>
 </head>
 <body>
-<p>Currency: {{ $currency }}</p>
 @if (!empty($documentNotice))
     <p class="notice">{{ $documentNotice }}</p>
 @endif
@@ -197,7 +238,7 @@
                 <p class="org-name">{{ $sellerName }}</p>
             @endif
             @if ($seller?->tin)
-                <p class="org-role">TIN <span class="mono">{{ $seller->tin }}</span></p>
+                <p class="org-role">{{ $taxIdLabel }} <span class="mono">{{ $seller->tin }}</span></p>
             @endif
         </td>
         <td class="doctype">
@@ -214,91 +255,90 @@
 
 <div class="hairline"></div>
 
-{{-- ── Counterparty rail, figures column ───────────────────────── --}}
-<table class="body-grid">
+{{-- ── Who, what for, when ─────────────────────────────────────── --}}
+<table class="facts">
     <tr>
-        <td class="rail">
-            <div class="rail-block">
-                <p class="rail-label">{{ $isSales ? 'Bill to' : 'Received from' }}</p>
-                <p class="doc-name">{{ $invoice->contact?->name ?? '—' }}</p>
-                @if ($invoice->contact?->address)
-                    <p class="rail-value rail-muted">{{ $invoice->contact->address }}</p>
-                @endif
-                @if ($invoice->contact?->tin)
-                    <p class="rail-value rail-muted">TIN <span class="mono">{{ $invoice->contact->tin }}</span></p>
-                @endif
-            </div>
-
+        <td class="who">
+            <p class="rail-label">{{ $isSales ? 'Bill to' : 'Received from' }}</p>
+            <p class="doc-name">{{ $invoice->contact?->name ?? '—' }}</p>
+            @if ($invoice->contact?->address)
+                <p class="rail-value rail-muted">{{ $invoice->contact->address }}</p>
+            @endif
+            @if ($invoice->contact?->tin)
+                <p class="rail-value rail-muted">{{ $taxIdLabel }} <span class="mono">{{ $invoice->contact->tin }}</span></p>
+            @endif
             {{-- Who the charges are for, when that is not the person paying.
                  A parent settling two children's fees cannot tell the
                  invoices apart without it. --}}
             @if ($invoice->student_name)
-                <div class="rail-block">
-                    <p class="rail-label">Charges for</p>
-                    <p class="rail-value">{{ $invoice->student_name }}</p>
-                </div>
-            @endif
-
-            <div class="rail-block">
-                <p class="rail-label">Dates</p>
-                <p class="rail-value">Issued {{ $invoice->issue_date->format('j F Y') }}</p>
-                @if ($invoice->due_date)
-                    <p class="rail-value">Due {{ $invoice->due_date->format('j F Y') }}</p>
-                @endif
-            </div>
-
-            @if ($invoice->reference)
-                <div class="rail-block">
-                    <p class="rail-label">Reference</p>
-                    <p class="rail-value mono">{{ $invoice->reference }}</p>
-                </div>
-            @endif
-
-            @if ($seller?->business_address)
-                <div class="rail-block">
-                    <p class="rail-label">{{ $isSales ? 'Issued by' : 'Billed to' }}</p>
-                    @if ($sellerName)
-                        <p class="rail-value">{{ $sellerName }}</p>
-                    @endif
-                    <p class="rail-value rail-muted">{{ $seller->business_address }}</p>
-                </div>
+                <p class="rail-label" style="margin-top: 9px">Charges for</p>
+                <p class="rail-value">{{ $invoice->student_name }}</p>
             @endif
         </td>
-
-        <td class="money">
-            <table class="items">
-                <thead>
-                <tr>
-                    <th class="c-desc">Description</th>
-                    <th class="c-qty">Qty</th>
-                    <th class="c-price">Unit price</th>
-                    <th class="c-vat">VAT</th>
-                    <th class="c-amount">Amount</th>
-                </tr>
-                </thead>
-                <tbody>
-                @foreach ($invoice->lines as $line)
-                    <tr class="{{ $loop->index % 2 === 1 ? 'banded' : '' }}">
-                        <td class="c-desc">
-                            {{ $line->description }}
-                            @if ($line->account)
-                                <span class="line-account">{{ $line->account->name }}</span>
-                            @endif
-                        </td>
-                        <td class="c-qty">{{ $qty((string) $line->quantity) }}</td>
-                        <td class="c-price">{{ $peso($line->unit_price_centavos) }}</td>
-                        <td class="c-vat">{{ $line->taxRate?->ratePercentLabel() ?? '—' }}</td>
-                        {{-- The net, matching the bucket subtotals below. VAT
-                             is shown once at the foot rather than smeared
-                             across the lines, which is how the return reads
-                             it. --}}
-                        <td class="c-amount">{{ $peso($line->line_net_centavos) }}</td>
-                    </tr>
-                @endforeach
-                </tbody>
+        <td class="when">
+            <table class="id-table">
+                <tr><td class="id-name">{{ $isSales ? 'Invoice date' : 'Bill date' }}</td><td>{{ $invoice->issue_date->format('j F Y') }}</td></tr>
+                <tr><td class="id-name">{{ $isSales ? 'Invoice no.' : 'Bill no.' }}</td><td class="mono">{{ $invoice->number ?? '—' }}</td></tr>
+                @if ($invoice->reference)
+                    <tr><td class="id-name">Reference</td><td class="mono">{{ $invoice->reference }}</td></tr>
+                @endif
+                @if ($invoice->due_date)
+                    <tr><td class="id-name">Due date</td><td><strong>{{ $invoice->due_date->format('j F Y') }}</strong></td></tr>
+                @endif
             </table>
+            <p class="rail-value rail-muted">Currency: {{ $currency }}</p>
+        </td>
+        <td>
+            @if ($seller?->business_address)
+                <p class="rail-label">{{ $isSales ? 'Issued by' : 'Billed to' }}</p>
+                @if ($sellerName)
+                    <p class="rail-value">{{ $sellerName }}</p>
+                @endif
+                <p class="rail-value rail-muted">{{ $seller->business_address }}</p>
+            @endif
+        </td>
+    </tr>
+</table>
 
+<table class="items">
+    <thead>
+    <tr>
+        <th class="c-desc">Description</th>
+        <th class="c-qty">Qty</th>
+        <th class="c-price">Unit price</th>
+        @unless ($outsideVat)
+            <th class="c-vat">Tax</th>
+        @endunless
+        <th class="c-amount">Amount</th>
+    </tr>
+    </thead>
+    <tbody>
+    @foreach ($invoice->lines as $line)
+        <tr class="{{ $loop->index % 2 === 1 ? 'banded' : '' }}">
+            <td class="c-desc">
+                {{ $line->description }}
+                @if ($line->account)
+                    <span class="line-account">{{ $line->account->name }}</span>
+                @endif
+            </td>
+            <td class="c-qty">{{ $qty((string) $line->quantity) }}</td>
+            {{-- Before tax, like the amount beside it, whichever way the
+                 price was keyed. --}}
+            <td class="c-price">{{ $peso($line->printedUnitPrice($taxMode)->centavos()) }}</td>
+            @unless ($outsideVat)
+                <td class="c-vat">{{ $line->taxRate?->ratePercentLabel() ?? '—' }}</td>
+            @endunless
+            <td class="c-amount">{{ $peso($line->line_net_centavos) }}</td>
+        </tr>
+    @endforeach
+    </tbody>
+</table>
+
+<table class="foot">
+    <tr>
+        <td class="beside">
             @if (! empty($buckets))
+                <p class="rail-label">Sales summary</p>
                 <table class="buckets">
                     @foreach ($buckets as $label => $centavos)
                         <tr>
@@ -309,14 +349,42 @@
                 </table>
             @endif
 
+            @if ($invoice->terms)
+                <div class="note">
+                    <p class="note-head">Terms</p>
+                    <p class="note-body">{{ $invoice->terms }}</p>
+                </div>
+            @endif
+
+            @if ($invoice->isVoided() && $invoice->void_reason)
+                <div class="note aside">
+                    <p class="note-head">Why this was voided</p>
+                    <p class="note-body">{{ $invoice->void_reason }}</p>
+                </div>
+            @endif
+        </td>
+        <td class="figures">
+            <table class="buckets">
+                <tr>
+                    <td class="label">Subtotal</td>
+                    <td class="value">{{ $peso($subtotal) }}</td>
+                </tr>
+                @foreach ($taxes as $label => $centavos)
+                    @if ($centavos !== 0)
+                        <tr>
+                            <td class="label">{{ $label }}</td>
+                            <td class="value">{{ $peso($centavos) }}</td>
+                        </tr>
+                    @endif
+                @endforeach
+            </table>
+
             <table class="net">
                 <tr>
                     <td class="net-label">
-                        Total amount due
-                        @if ($invoice->is_vat_inclusive && $invoice->vat_centavos !== 0)
-                            <span class="net-sub">Prices shown are VAT-inclusive.</span>
-                        @elseif ($invoice->due_date)
-                            <span class="net-sub">Payable by {{ $invoice->due_date->format('j F Y') }}</span>
+                        {{ $totalLabel }}
+                        @if ($invoice->due_date)
+                            <span class="net-sub">Due {{ $invoice->due_date->format('j F Y') }}</span>
                         @endif
                     </td>
                     <td class="net-amount">{{ $peso($invoice->total_centavos) }}</td>
@@ -364,22 +432,37 @@
                 </table>
             @endif
 
-            @if ($invoice->terms)
-                <div class="note aside">
-                    <p class="note-head">Terms</p>
-                    <p class="note-body">{{ $invoice->terms }}</p>
-                </div>
-            @endif
-
-            @if ($invoice->isVoided() && $invoice->void_reason)
-                <div class="note aside">
-                    <p class="note-head">Why this was voided</p>
-                    <p class="note-body">{{ $invoice->void_reason }}</p>
-                </div>
-            @endif
         </td>
     </tr>
 </table>
+
+@if ($showAdvice)
+    <div class="advice">
+        <p class="advice-head">Payment advice</p>
+        <table>
+            <tr>
+                <td class="to">
+                    <p class="rail-label">To</p>
+                    @if ($sellerName)
+                        <p class="rail-value">{{ $sellerName }}</p>
+                    @endif
+                    @if ($seller?->business_address)
+                        <p class="rail-value rail-muted">{{ $seller->business_address }}</p>
+                    @endif
+                </td>
+                <td>
+                    <table class="slip">
+                        <tr><td class="label">Customer</td><td>{{ $invoice->contact?->name ?? '—' }}</td></tr>
+                        <tr><td class="label">Invoice no.</td><td class="mono">{{ $invoice->number ?? '—' }}</td></tr>
+                        <tr class="owed"><td class="label">Amount due</td><td>{{ $peso($owing) }}</td></tr>
+                        <tr><td class="label">Due date</td><td>{{ $invoice->due_date?->format('j F Y') ?? 'On receipt' }}</td></tr>
+                        <tr class="enclosed"><td class="label">Amount enclosed</td><td></td></tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+    </div>
+@endif
 
 {{-- ── Colophon ────────────────────────────────────────────────── --}}
 <table class="colophon">

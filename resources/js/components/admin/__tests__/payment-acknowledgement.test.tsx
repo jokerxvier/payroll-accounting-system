@@ -151,9 +151,7 @@ afterEach(() => {
 it('creates one acknowledgement on payment details without another financial form or email', () => {
     render(<PaymentShow payment={payment()} />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    fireEvent.click(
-        screen.getByRole('button', { name: 'Create acknowledgement' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Create receipt' }));
     expect(calls.post).toHaveBeenCalledWith(
         '/admin/payments/7/acknowledgement',
         {},
@@ -166,15 +164,13 @@ it('creates one acknowledgement on payment details without another financial for
 
 it('keeps creation errors beside the action for correction or retry', () => {
     render(<PaymentAcknowledgement payment={payment()} />);
-    fireEvent.click(
-        screen.getByRole('button', { name: 'Create acknowledgement' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Create receipt' }));
     failSend({ acknowledgement: 'The payment must be posted first.' });
     expect(screen.getByRole('alert')).toHaveTextContent(
         'The payment must be posted first.',
     );
     expect(
-        screen.getByRole('button', { name: 'Create acknowledgement' }),
+        screen.getByRole('button', { name: 'Create receipt' }),
     ).not.toBeDisabled();
 });
 
@@ -191,7 +187,7 @@ it.each(['draft', 'voided'] as const)(
             />,
         );
         expect(
-            screen.queryByRole('button', { name: 'Create acknowledgement' }),
+            screen.queryByRole('button', { name: 'Create receipt' }),
         ).not.toBeInTheDocument();
         expect(
             screen.getByText(
@@ -205,9 +201,7 @@ it('keeps acknowledgements out of supplier disbursements', () => {
     render(
         <PaymentAcknowledgement payment={payment({ type: 'disbursement' })} />,
     );
-    expect(
-        screen.queryByText('Payment acknowledgement'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Payment receipt')).not.toBeInTheDocument();
 });
 
 it('shows the permanent reference and frozen currency amounts without another create action', () => {
@@ -225,7 +219,7 @@ it('shows the permanent reference and frozen currency amounts without another cr
         '/admin/payments/7/acknowledgement/pdf',
     );
     expect(
-        screen.queryByRole('button', { name: 'Create acknowledgement' }),
+        screen.queryByRole('button', { name: 'Create receipt' }),
     ).not.toBeInTheDocument();
     expect(calls.post).not.toHaveBeenCalled();
 });
@@ -245,7 +239,7 @@ it('allows auditors to download while hiding creation and email actions', () => 
         screen.getByRole('link', { name: 'Download PDF' }),
     ).toBeInTheDocument();
     expect(
-        screen.queryByRole('button', { name: 'Create acknowledgement' }),
+        screen.queryByRole('button', { name: 'Create receipt' }),
     ).not.toBeInTheDocument();
     expect(
         screen.queryByRole('button', { name: 'Send by email' }),
@@ -464,3 +458,27 @@ it.each(['failed', 'sent'] as const)(
         expect(calls.reload).not.toHaveBeenCalled();
     },
 );
+
+it('offers a draft preview before posting and a printable copy after issue', () => {
+    const { rerender } = render(
+        <PaymentAcknowledgement payment={payment({ status: 'draft' })} />,
+    );
+
+    expect(screen.getByRole('link', { name: 'Preview draft' })).toHaveAttribute(
+        'href',
+        '/admin/payments/7/acknowledgement/preview',
+    );
+
+    rerender(
+        <PaymentAcknowledgement
+            payment={payment({ acknowledgement: acknowledgement() })}
+        />,
+    );
+
+    expect(
+        screen.queryByRole('link', { name: 'Preview draft' }),
+    ).not.toBeInTheDocument();
+    expect(
+        screen.getByRole('link', { name: 'Preview and print' }),
+    ).toHaveAttribute('href', '/admin/payments/7/acknowledgement/pdf?inline=1');
+});

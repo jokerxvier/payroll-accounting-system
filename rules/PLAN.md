@@ -1353,6 +1353,21 @@ Implementation and verification details are recorded in the [Phase 7 record](../
 
 **Gate 11:** Client authorizes the rollout after reconciliation, regression, deployment, and document acceptance evidence. No original phase or deferred feature becomes complete solely because the client-request release is accepted.
 
+### Phase 12 — Tax Option, Invoice Layout and Payment Receipt
+
+**Status:** Implemented and validated locally, 28 December 2026. Client acceptance pending. **Source:** items 1, 2 and 4 of the client's 18 December 2026 enhancement request; see the [accounting enhancements plan](../docs/improvement/accounting-enhancements-plan.md). Phases 13 onward stay proposals there until scope is agreed. **Entry decisions:** the recommended answers to E2 (no tax is outside VAT, never VAT-exempt), E3 (the receipt is a rename, not a BIR official receipt; `PA-` numbers stay) and E4 (one layout, title and tax label per organisation).
+
+#### Deliverables
+
+- [x] Replace the VAT-inclusive checkbox with a tax option (exclusive, inclusive, none) on invoices, bills and recurring schedules, carried through generation, reissue, opening items and credit notes. Backfill `tax_mode` from `is_vat_inclusive`.
+- [x] Show tax per line, and make the form's live total round exactly as the server does.
+- [x] New invoice layout: net unit prices, subtotal, tax by rate, total, due date and a tear-off payment advice. Title and tax number label are set on the organisation page.
+- [x] Rename "payment acknowledgement" to "payment receipt" for users, keeping stored names and numbers. Print the ledger entry number; add browser preview/print and a watermarked draft preview.
+- [ ] Drop the unused `is_vat_inclusive` columns one release after this ships.
+- [ ] Obtain the client's receipt sample and acceptance of both document layouts.
+
+**Gate 12:** 899.50 inclusive at 5% gives net 856.67, VAT 42.83 and total 899.50 on screen, in the PDF and in the ledger; previously issued documents are unchanged; the client accepts both layouts.
+
 ---
 
 ## 6. Cross-Cutting Concerns

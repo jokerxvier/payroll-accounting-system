@@ -1,0 +1,187 @@
+# Accounting Enhancements Plan
+
+**Source:** client PDF "Accounting System Enhancement Requirements" (8 pages, created 18 December 2026).
+**Reviewed:** 28 December 2026, against branch `fix/hide-demo-login-on-uat` (`b1b687b`).
+**Status:** Phase 12 is built and awaits client acceptance. The rest is proposed. `rules/PLAN.md` stays authoritative; add these phases there once the scope is agreed.
+
+## Summary
+
+The PDF has 15 numbered sections. Items 1–11 mostly extend features or data the system already holds. Items 12–15 are new modules or change a foundation: reconciliation, bank accounts, user permissions, and staff who are not in the LMS.
+
+Three points need the client before the affected work starts:
+
+1. **"Branch / entity" does not exist in this system.** Six of the requests mention it (3, 6b, 8, 9, 14, 15). Today one organisation (school) is the only division of data.
+2. **Bank feeds and reconciliation were explicit non-goals of Phase 5.** Approving those two requests reverses a recorded scope decision.
+3. **The role table names quotations and purchase orders.** Neither module exists, and the PDF does not ask for them elsewhere.
+
+## What exists today
+
+The PDF's own numbering is kept. It uses "6" twice, so those are 6a and 6b.
+
+| PDF item | Today | Gap | Size |
+|---|---|---|---|
+| 1. Tax option | Server already calculates inclusive and exclusive (`InvoiceTotalsCalculator`, `is_vat_inclusive`). The form shows it as a "Prices include VAT" checkbox. | Dropdown, and a real "No tax" mode | S |
+| 2. Invoice and receipt format | Branded PDF with logo, tax buckets, pay link and QR | Sample's layout, "Tax invoice" title, payment advice slip | M |
+| 3. Bulk recording | One payment can settle several documents, but only after choosing one contact. Over-allocation is refused and the excess is held as an advance. | List of all open documents across contacts, multi-select, review step | L |
+| 4. Payment receipt | "Payment acknowledgement": numbered, immutable, PDF and email, from posted receipts only | Rename, ledger reference, print and preview | S |
+| 5. Register exports | Lists filter by type, status, text and date. No export. | Excel, CSV and PDF export; totals on screen | S |
+| 6a. Screen references | Current screenshots only | Covered by 3, 4 and 5 | – |
+| 6b. Credit note report | List page with search and status | Report with period and customer filters, totals, export | S |
+| 7. Outstanding invoices | Invoice dashboard has ageing bands and the top 10 payers | Full summary, detail, drill-down, export | M |
+| 8. Account summary | Trial balance already has opening, movement and closing figures, and links to the general ledger. Both export. | Account summary view; type and source document on ledger lines | S |
+| 9. Sales tax summary | Tax report lists posted VAT account movements | Net amounts by treatment and rate, exempt and zero-rated, drill-down | M |
+| 10. Account drill-down | General ledger page does this for one account. Dashboard tiles are not clickable. | Links from tiles, text search, a combined view for cash | S |
+| 11. Global search | Each list has its own search | Search across modules, permission-aware | M |
+| 12. Reconciliation | None | New | L |
+| 13. Bank and collection accounts | Any chart account can be flagged as cash. No bank details, statement import or transfers. | New | L |
+| 14. Users and permissions | Accounts come from the LMS at login. Roles are fixed in code; School Access grants two of them. | New permission model and user management | XL |
+| 15. Manual staff | Every payroll profile requires an LMS staff record | Staff identity owned by payroll | L |
+
+Sizes are relative to each other, not time estimates.
+
+## Decisions needed
+
+Each has a recommendation, so work can start as soon as it is confirmed.
+
+| ID | Question | Recommendation | Blocks |
+|---|---|---|---|
+| E1 | What is a "branch" or "entity"? | Treat *entity* as the existing organisation. If they need branches within one, add an optional branch tag to documents and journal lines, and build it **before** Phase 13, because retrofitting it touches every report. | 13–17 |
+| E2 | Does "No tax" mean VAT-exempt or outside VAT? | Outside VAT: a separate line in the tax summary, never counted as VAT-exempt sales. | 12, 14 |
+| E3 | Is "payment receipt" only a new name? | Yes. It remains an internal document, not a BIR official receipt, which D7 put out of scope. Existing `PA-` numbers stay. | 12 |
+| E4 | One layout for all organisations? | One layout, with the title ("Tax invoice" or "Sales invoice") and tax label (TRN or TIN) set per organisation. Ask for a receipt sample too; the PDF only includes an invoice. | 12 |
+| E5 | When items from several suppliers are selected, what is recorded? | One payment per supplier, posted together or not at all. One payment across suppliers would break the rule that a payment has one contact. | 13 |
+| E6 | What are "recorded expenses"? | Supplier bills. The samples (taxi fare, phone load) can be entered as bills. A petty-cash or expense-claim module is separate scope. | 13 |
+| E7 | Which tax rules and reporting categories apply, per country? | Finance supplies them. The PDF itself requires this before the tax summary is built. | Tax summary in 14 |
+| E8 | Is an automatic bank feed required now? | No. Ship manual statement import first. A feed needs a chosen provider, bank coverage and a contract. | 16 |
+| E9 | Who owns logins: the LMS or this system? | Both. LMS users keep signing in as now; administrators can also create payroll-only users. This changes the "LMS is the identity master" rule and needs password reset switched on. | 15 |
+| E10 | Are quotations and purchase orders wanted? | Leave out. Give Sales and Purchases access to what exists. | 15 |
+| E11 | If a manually added employee later appears in the LMS? | Provide a "link to LMS staff" action that keeps their payroll history. | 17 |
+
+Also ask:
+
+- What account type "Card Collection" should be. The table leaves it blank; a clearing account that settles into the bank is the usual treatment.
+- Whether item 15 is complete. It has a "1." and nothing after it.
+
+## Delivery phases
+
+The order puts visible, low-risk changes first. Permissions come before banking so that reconciliation is built on the new model instead of being converted afterwards.
+
+### Phase 12: Tax option, invoice layout, payment receipt (PDF 1, 2, 4)
+
+**Needs:** E2, E3, E4.
+
+- [x] Add `tax_mode` (`exclusive`, `inclusive`, `none`) to `pas_invoices` and `pas_recurring_invoices`, backfilled from `is_vat_inclusive`. Leave the old column unused for one release, then drop it (the drop is still to do).
+- [x] `InvoiceTotalsCalculator` takes the mode. `none` charges no tax whatever rate a line carries.
+- [x] Carry the mode through everything that copies an invoice: recurring schedules and generation, void-and-reissue, opening items. Check credit notes against a `none` invoice.
+- [x] Replace the checkbox with a Tax dropdown above the lines on invoices, bills and recurring invoices. Show a tax amount per line. Disable the rate column for "No tax".
+- [x] Fix the form's live total while there: it uses `Math.round`, the server rounds exact halves to even, so the preview can differ from the saved total by a centavo.
+- [x] New invoice layout: title, header block, subtotal, tax by rate, total with currency code, due date, tear-off payment advice. Print the unit price net of tax, as in the sample; today a tax-inclusive price prints beside a net amount and the line does not appear to multiply out.
+- [x] Rename "payment acknowledgement" to "payment receipt" in screens, PDF, email, filenames and document-numbering labels. **Keep the table, class and stored type names**: renaming those is risk with no user benefit.
+- [x] Print the journal entry number on new receipts. Add preview and print. Show a watermarked draft preview for unposted payments, with no receipt number.
+
+**Decisions used:** the recommended answers to E2, E3 and E4. The user told us to proceed on 28 December 2026; the client has not confirmed them.
+
+**Choices made while building:**
+- A document with no tax prints "Invoice" where the school's title is "Tax invoice", because it charges none.
+- Opening items became `none`. Their VAT belongs to the previous books.
+- The recurring schedule form has the dropdown but no per-line tax amount: a schedule is taxed at the rate in force on the day it runs.
+- A net unit price is rounded to the centavo, so on some tax-inclusive lines quantity × price can differ from the amount by a centavo or so. The amount is the figure that posts.
+- The sales summary (VATable, exempt, zero-rated) stays on the invoice beside the totals, for Philippine returns.
+
+**Still open:** the client's receipt sample, and their acceptance of both layouts.
+
+**Watch:** issued PDFs are archived (`DocumentArchiveStore`) and issued receipts are immutable. Old documents must keep their old appearance.
+
+**Accept when:** 899.50 inclusive at 5% gives net 856.67, VAT 42.83, total 899.50 on screen, in the PDF and in the ledger; the same sale entered three ways behaves as E2 defines; a previously issued invoice and acknowledgement render unchanged.
+
+### Phase 13: Registers and bulk recording (PDF 3, 5, 6a)
+
+**Needs:** E1, E5, E6.
+
+- [ ] Move the payment list's filters into one query used by the screen, its totals and every export, so the counts cannot disagree.
+- [ ] Export Receipts and Payments Out to Excel, CSV and PDF, with currency and period in the heading.
+- [ ] Separate "Receive payments" and "Pay bills" pages listing every open document, with filters, original, paid, credited and outstanding amounts, and multi-select.
+- [ ] Editable amount per document, defaulting to the full balance, with allocated and unapplied totals.
+- [ ] Review step showing account, date, method and allocations, then a posting summary.
+- [ ] `RecordBulkPayments` action composing the existing `ApplyPaymentAllocations` and `PostPayment`, in one transaction, with a one-time submission key so a double click cannot post twice.
+
+**Watch:** a currency filter is unnecessary, since each organisation has one fixed currency. Posting must keep its current role limits.
+
+**Accept when:** selecting documents from three suppliers posts three balanced payments or none; allocating above a balance is refused, including when someone else pays the document mid-review; exported rows and totals equal the filtered screen.
+
+### Phase 14: Reports, drill-down and search (PDF 6b, 7, 8, 9, 10, 11)
+
+**Needs:** E1; E7 for the tax summary only.
+
+- [ ] **Account summary:** built on `LedgerReportService::trialBalance()`, not a second calculation.
+- [ ] **Account detail:** add transaction type, a link to the source document, attachments where they exist, and text search to the general ledger. When searching, keep each row's true running balance.
+- [ ] **Dashboard links:** make the tiles clickable. Cash can cover several accounts, so it opens a combined cash view; receivables and payables open their ledgers.
+- [ ] **Credit note report:** the requested columns, filters, totals and export.
+- [ ] **Outstanding invoices:** summary by customer, drill-down to invoices, both exportable. Reuse the ageing bands in `ReceivablesService`.
+- [ ] **Sales tax summary:** by treatment and rate, from document lines and credit notes, with a line reconciling it to the existing ledger-based tax report.
+- [ ] **Global search:** a header search over contacts, invoices, bills, payments, credit notes and journal entries. Filter by type, match amounts exactly, limit results per type, and query only the types the user may view. Bank transactions join in Phase 16.
+
+**Watch:** `ReceivablesService` uses each invoice's *current* balance. An "as of" date in the past would be wrong unless payments and credits are replayed by date, as the contact statements do. Either build that or offer today only.
+
+**Accept when:** the account summary agrees with the trial balance; outstanding totals agree with the receivables control account, with opening items explained; tax totals reconcile to the VAT accounts; search never returns a record the user cannot open.
+
+### Phase 15: Users and permissions (PDF 14)
+
+**Needs:** E9, E10. Touches the whole application, so it gets its own release.
+
+- [ ] Define permissions as `module.action` (view, create, edit, delete, approve, export) using the Spatie package already installed, which currently has roles but no permissions.
+- [ ] Seed today's roles with exactly today's access, then switch policies from role names to permissions **with no change in behaviour**. About 150 role checks across `app/` are affected. Capture the current role-by-ability matrix as a test first.
+- [ ] Update `WorkspacePermissions` and the sidebar at the same time.
+- [ ] Add the requested predefined roles, then per-user grants and restrictions within one organisation.
+- [ ] User management: create payroll-only users, invite and reset by email, edit, deactivate with immediate session loss.
+- [ ] Extend login sync so it never overwrites roles set here. Today `AssignPayrollRoleOnLogin` reapplies the LMS mapping at each login.
+- [ ] Audit every permission change.
+
+**Watch:**
+- `Gate::before` grants everything to a payroll-only user holding `platform-admin`. School administrators must never be able to assign that role, or grant more than they hold.
+- Preparer and approver separation for payroll must survive any custom permission set.
+- Roles are global today. Custom roles need to be scoped to an organisation, or one school's edit changes another's access.
+- Restricting by department or branch filters rows, not pages. Treat it as a second step after E1.
+
+**Accept when:** the before-and-after matrix for existing roles is identical; a Draft Entry user cannot approve by any route; a deactivated user is signed out; the last administrator cannot be removed.
+
+### Phase 16: Bank accounts, transfers and reconciliation (PDF 12, 13)
+
+**Needs:** E1, E8, the Card Collection answer, and approval to reverse the Phase 5 non-goal.
+
+- [ ] `pas_bank_accounts`: type (bank, cash, card clearing), bank details with the account number encrypted, one-to-one with a cash-flagged chart account. The ledger remains the only source of balances.
+- [ ] Fund transfers posted through `PostJournalEntry`, with an optional fee, corrected by reversal.
+- [ ] Account page with balance, history, and reconciled and unreconciled totals.
+- [ ] Statement import from CSV or Excel with column mapping, preview and duplicate detection, following the existing import pattern.
+- [ ] Reconcile and unreconcile, singly and in bulk, with filters, status and audit trail; suggested matches by amount, date and reference.
+- [ ] Keep a feed-ready source field on statement lines. No feed integration (E8).
+
+**Watch:** posted journal lines are immutable. Reconciliation state goes in its own table keyed to the line, never as a column on it. Decide what happens when a reconciled payment is voided; the recommendation is to require unreconciling first. New monetary tables need `HasCurrency` and an entry in `OrganisationCurrency::TABLES`.
+
+**Accept when:** a sample statement imports twice without duplicates; a completed reconciliation shows ledger balance, statement balance and an explained difference; bulk unreconcile restores the prior state and is audited.
+
+### Phase 17: Manually added staff (PDF 15)
+
+**Needs:** E1, E11. Independent of Phases 13–16, so it can move earlier if payroll is the priority.
+
+- [ ] `pas_staff` for payroll-owned identity: name, employee number, department, designation, status. LMS tables stay read-only.
+- [ ] `lms_staff_id` becomes optional on employee profiles and payslips; each profile has exactly one of LMS staff or payroll staff.
+- [ ] One staff-identity resolver, replacing direct LMS lookups in the directory, preview, payroll runs, payslips, reports, bulk import and export. `lms_staff_id` appears in about 29 files.
+- [ ] "Add staff" form covering the requested fields, including payroll effective date, existing allowances and deductions, and bank details.
+- [ ] "Link to LMS staff" action (E11).
+
+**Watch:** historic payslips must keep the name they were issued with. Confirm how a mid-period effective date is prorated, using the existing hire-date rules.
+
+**Accept when:** a manual employee goes from creation through run, approval, payslip, ledger posting and reports; existing LMS employees' results are unchanged; linking to the LMS does not duplicate anyone.
+
+## Applies to every phase
+
+- Migrations only add or relax columns, and are tested under Pest. `LmsReadOnlyTest` and `MigrationSafetyTest` run after each.
+- Each new page gets its policy, `WorkspacePermissions` key and navigation entry.
+- Money stays in integer centavos. New statement code joins `StatementFloatAuditTest`.
+- Locking behaviour (bulk posting, reconciliation) needs a check on a dedicated MySQL test database; SQLite does not prove it.
+- Phases 6–11 still have client acceptance open. Agree whether that closes first, so new layouts are not accepted against moving documents.
+
+## Next step
+
+Send the client E1–E11 and the two extra questions. Phase 12 needs only E2, E3 and E4.

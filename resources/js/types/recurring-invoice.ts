@@ -10,6 +10,7 @@ import type {
     InvoiceContactOption,
     InvoiceTaxRateOption,
     InvoiceType,
+    TaxMode,
 } from './invoice';
 import type { Paginator } from './pagination';
 
@@ -65,7 +66,7 @@ export interface RecurringInvoiceEditable {
     contact_id: number;
     lms_student_id: number | null;
     reference: string | null;
-    is_vat_inclusive: boolean;
+    tax_mode: TaxMode;
     notes: string | null;
     terms: string | null;
     frequency: RecurringFrequency;

@@ -298,3 +298,15 @@ it('hands the office email back to the form', function (): void {
         ->assertInertia(fn ($page) => $page
             ->where('organisation.email', 'office@stmarys.edu.ph'));
 });
+
+it('saves the invoice title and tax number label, and only the offered ones', function (): void {
+    $this->actingAs(organisationAuthAs('super-admin'))->from('/admin/organization');
+
+    $this->patch('/admin/organization', ['invoice_title' => 'tax_invoice', 'tax_id_label' => 'TRN'])->assertSessionHasNoErrors();
+    expect($this->school->refresh()->only(['invoice_title', 'tax_id_label']))
+        ->toBe(['invoice_title' => 'tax_invoice', 'tax_id_label' => 'TRN']);
+
+    $this->patch('/admin/organization', ['invoice_title' => 'Official receipt', 'tax_id_label' => 'EIN'])
+        ->assertSessionHasErrors(['invoice_title', 'tax_id_label']);
+    expect($this->school->refresh()->invoice_title)->toBe('tax_invoice');
+});

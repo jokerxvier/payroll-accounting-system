@@ -30,7 +30,7 @@ final class PaymentAcknowledgementIssuedMail extends Mailable implements ShouldQ
         return new Envelope(
             from: new Address((string) config('mail.from.address'), $schoolName),
             replyTo: empty($schoolEmail) ? [] : [new Address($schoolEmail, $schoolName)],
-            subject: sprintf('Payment acknowledgement %s from %s', $this->document['number'], $schoolName),
+            subject: sprintf('Payment receipt %s from %s', $this->document['number'], $schoolName),
         );
     }
 
@@ -44,7 +44,7 @@ final class PaymentAcknowledgementIssuedMail extends Mailable implements ShouldQ
     {
         $bytes = base64_decode($this->pdfBase64, true);
         if ($bytes === false || $bytes === '') {
-            throw new DomainException('The payment acknowledgement attachment is missing or damaged.');
+            throw new DomainException('The payment receipt attachment is missing or damaged.');
         }
 
         return [Attachment::fromData(fn (): string => $bytes, $this->document['filename'])->withMime('application/pdf')];

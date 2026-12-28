@@ -29,7 +29,7 @@ it('reviews and creates a linked replacement credit without sending or issuing i
     $actor->syncRoles(['accountant']);
     $this->actingAs($actor);
     $contact = Contact::factory()->customer()->create(['name' => 'Demo Family — Tuition Example', 'email' => 'family@example.test']);
-    $invoice = app(CreateInvoiceDraft::class)->execute(['type' => 'sales', 'contact_id' => $contact->id, 'issue_date' => '2026-11-20', 'due_date' => '2026-11-30', 'is_vat_inclusive' => false], [[
+    $invoice = app(CreateInvoiceDraft::class)->execute(['type' => 'sales', 'contact_id' => $contact->id, 'issue_date' => '2026-11-20', 'due_date' => '2026-11-30', 'tax_mode' => 'exclusive'], [[
         'description' => 'Fictional November tuition', 'quantity' => '1', 'unit_price_centavos' => 2_000_000,
         'account_id' => ChartOfAccount::query()->where('code', '4100')->firstOrFail()->id, 'tax_rate_id' => null,
     ]]);

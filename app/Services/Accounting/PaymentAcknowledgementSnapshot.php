@@ -22,10 +22,10 @@ final class PaymentAcknowledgementSnapshot
         if (DB::transactionLevel() === 0 || ! $tenant instanceof School
             || $tenant->id !== $school->id || $payment->school_id !== $school->id
             || $payment->currency !== $school->base_currency) {
-            throw new DomainException('Acknowledgement issuance requires a locked payment in the current organisation and currency.');
+            throw new DomainException('Receipt issuance requires a locked payment in the current organisation and currency.');
         }
         if (! $payment->isReceipt() || ! $payment->isPosted() || $payment->posted_at === null) {
-            throw new DomainException('Only posted customer receipts can receive a payment acknowledgement.');
+            throw new DomainException('Only posted customer payments can receive a payment receipt.');
         }
         $postedAt = $payment->posted_at;
         if ($payment->amount_centavos <= 0 || $payment->allocated_centavos < 0
@@ -70,11 +70,12 @@ final class PaymentAcknowledgementSnapshot
         }
 
         return [
-            'version' => 1,
+            'version' => 2,
             'school_name' => $school->registered_name ?: $school->name,
             'school_email' => $school->email,
             'school_address' => $school->business_address,
             'school_tin' => $school->tin,
+            'tax_id_label' => $school->tax_id_label,
             'logo_url' => $this->logo->dataUri($school),
             'logo_original_url' => $this->logo->absoluteUrl($school),
             'payer_name' => $contact->name,
@@ -94,6 +95,7 @@ final class PaymentAcknowledgementSnapshot
             'currency' => $payment->currency,
             'currency_display' => $school->currency_display,
             'allocations' => $allocations,
+            'journal_entry_number' => $entry->entry_number,
             'evidence' => [
                 'journal_entry_id' => $entry->id,
                 'cash_account_id' => $payment->cash_account_id,

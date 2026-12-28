@@ -11,6 +11,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import {
     edit as organisationEdit,
     update as organisationUpdate,
 } from '@/routes/admin/organisation';
@@ -25,11 +32,16 @@ import type { CurrencyCode, CurrencyDisplay } from '@/types/currency';
  * tenant's database credentials. A school could not correct its own letterhead.
  */
 
+type InvoiceTitle = 'sales_invoice' | 'tax_invoice';
+type TaxIdLabel = 'TIN' | 'TRN';
+
 interface Props {
     organisation: {
         name: string | null;
         registered_name: string | null;
         tin: string | null;
+        invoice_title: InvoiceTitle;
+        tax_id_label: TaxIdLabel;
         business_address: string | null;
         email: string | null;
         logo_url: string | null;
@@ -49,6 +61,8 @@ export default function OrganisationIndex({
     const form = useForm({
         registered_name: organisation.registered_name ?? '',
         tin: organisation.tin ?? '',
+        invoice_title: organisation.invoice_title,
+        tax_id_label: organisation.tax_id_label,
         business_address: organisation.business_address ?? '',
         email: organisation.email ?? '',
         logo: null as File | null,
@@ -237,7 +251,9 @@ export default function OrganisationIndex({
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="tin">TIN</Label>
+                                <Label htmlFor="tin">
+                                    {form.data.tax_id_label}
+                                </Label>
                                 <Input
                                     id="tin"
                                     value={form.data.tin}
@@ -249,6 +265,87 @@ export default function OrganisationIndex({
                                 {form.errors.tin && (
                                     <p className="text-sm text-destructive">
                                         {form.errors.tin}
+                                    </p>
+                                )}
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="tax_id_label">
+                                    Tax number is called
+                                </Label>
+                                <Select
+                                    value={form.data.tax_id_label}
+                                    onValueChange={(value) =>
+                                        form.setData(
+                                            'tax_id_label',
+                                            value as TaxIdLabel,
+                                        )
+                                    }
+                                >
+                                    <SelectTrigger
+                                        id="tax_id_label"
+                                        className="w-full"
+                                        aria-invalid={
+                                            !!form.errors.tax_id_label
+                                        }
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="TIN">
+                                            TIN (Philippines)
+                                        </SelectItem>
+                                        <SelectItem value="TRN">
+                                            TRN (UAE)
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                {form.errors.tax_id_label && (
+                                    <p className="text-sm text-destructive">
+                                        {form.errors.tax_id_label}
+                                    </p>
+                                )}
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="invoice_title">
+                                    Invoice title
+                                </Label>
+                                <Select
+                                    value={form.data.invoice_title}
+                                    onValueChange={(value) =>
+                                        form.setData(
+                                            'invoice_title',
+                                            value as InvoiceTitle,
+                                        )
+                                    }
+                                >
+                                    <SelectTrigger
+                                        id="invoice_title"
+                                        className="w-full"
+                                        aria-invalid={
+                                            !!form.errors.invoice_title
+                                        }
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="sales_invoice">
+                                            Sales invoice
+                                        </SelectItem>
+                                        <SelectItem value="tax_invoice">
+                                            Tax invoice
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <p className="text-xs text-muted-foreground">
+                                    Used on invoices issued from now on. One
+                                    with no tax prints “Invoice” instead of “Tax
+                                    invoice”.
+                                </p>
+                                {form.errors.invoice_title && (
+                                    <p className="text-sm text-destructive">
+                                        {form.errors.invoice_title}
                                     </p>
                                 )}
                             </div>

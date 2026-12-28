@@ -390,7 +390,7 @@ final class GenerateDueInvoices
             'due_date' => $schedule->due_days === null
                 ? null
                 : $issueDate->addDays($schedule->due_days)->toDateString(),
-            'is_vat_inclusive' => $schedule->is_vat_inclusive,
+            'tax_mode' => $schedule->tax_mode,
             'notes' => $schedule->notes,
             'terms' => $schedule->terms,
         ];

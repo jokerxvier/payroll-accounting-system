@@ -38,7 +38,7 @@ beforeEach(function (): void {
         'issue_date' => '2026-11-20',
         'due_date' => '2026-11-27',
         'reference' => 'AED-REISSUE-REVIEW',
-        'is_vat_inclusive' => false,
+        'tax_mode' => 'exclusive',
         'terms' => 'Pay within seven days.',
         'notes' => 'Original internal note.',
     ], [[

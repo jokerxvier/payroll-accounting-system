@@ -57,7 +57,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property CarbonImmutable $issue_date
  * @property ?CarbonImmutable $due_date
  * @property string $status
- * @property bool $is_vat_inclusive
+ * @property string $tax_mode How the keyed prices relate to tax; one of TAX_MODES
  * @property int $vatable_sales_centavos
  * @property int $vat_exempt_sales_centavos
  * @property int $zero_rated_sales_centavos
@@ -101,6 +101,26 @@ final class Invoice extends Model
         self::TYPE_PURCHASE,
     ];
 
+    /** Tax is added on top of the keyed prices. */
+    public const TAX_MODE_EXCLUSIVE = 'exclusive';
+
+    /** The keyed prices already contain the tax. */
+    public const TAX_MODE_INCLUSIVE = 'inclusive';
+
+    /**
+     * Outside VAT altogether. NOT a VAT-exempt sale: the net shares
+     * `vat_exempt_sales_centavos` because it carries no tax, but every report
+     * and document must check the mode before calling that figure exempt.
+     */
+    public const TAX_MODE_NONE = 'none';
+
+    /** @var list<string> */
+    public const TAX_MODES = [
+        self::TAX_MODE_EXCLUSIVE,
+        self::TAX_MODE_INCLUSIVE,
+        self::TAX_MODE_NONE,
+    ];
+
     public const STATUS_DRAFT = 'draft';
 
     public const STATUS_APPROVED = 'approved';
@@ -138,6 +158,8 @@ final class Invoice extends Model
 
     protected $table = 'pas_invoices';
 
+    protected $attributes = ['tax_mode' => self::TAX_MODE_EXCLUSIVE];
+
     /** @var list<string> */
     protected $fillable = [
         'school_id',
@@ -155,7 +177,7 @@ final class Invoice extends Model
         'issue_date',
         'due_date',
         'status',
-        'is_vat_inclusive',
+        'tax_mode',
         'vatable_sales_centavos',
         'vat_exempt_sales_centavos',
         'zero_rated_sales_centavos',
@@ -230,7 +252,6 @@ final class Invoice extends Model
             'lms_student_id' => 'integer',
             'issue_date' => 'immutable_date',
             'due_date' => 'immutable_date',
-            'is_vat_inclusive' => 'boolean',
             'vatable_sales_centavos' => 'integer',
             'vat_exempt_sales_centavos' => 'integer',
             'zero_rated_sales_centavos' => 'integer',

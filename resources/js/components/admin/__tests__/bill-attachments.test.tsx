@@ -141,7 +141,7 @@ const bill: InvoiceEditable = {
     reference: 'SUPPLIER-001',
     issue_date: '2026-11-29',
     due_date: '2026-12-06',
-    is_vat_inclusive: false,
+    tax_mode: 'exclusive',
     notes: null,
     terms: null,
     lines: [

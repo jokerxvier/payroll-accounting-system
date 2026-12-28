@@ -70,7 +70,7 @@ function invoice(overrides: Partial<InvoiceDetail> = {}): InvoiceDetail {
         total_centavos: 500_000,
         amount_paid_centavos: 0,
         balance_due_centavos: 500_000,
-        is_vat_inclusive: false,
+        tax_mode: 'exclusive',
         vatable_sales_centavos: 500_000,
         vat_exempt_sales_centavos: 0,
         zero_rated_sales_centavos: 0,

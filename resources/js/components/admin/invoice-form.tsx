@@ -14,6 +14,7 @@ import { BillAttachmentList } from '@/components/admin/bill-attachment-list';
 import { BillAttachmentPicker } from '@/components/admin/bill-attachment-picker';
 import { ContactEditSheet } from '@/components/admin/contact-edit-sheet';
 import { CounterpartyPicker } from '@/components/admin/counterparty-picker';
+import { TaxModeSelect } from '@/components/admin/tax-mode-select';
 import InputError from '@/components/input-error';
 import { Money } from '@/components/money';
 import { Button } from '@/components/ui/button';
@@ -24,7 +25,6 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -44,6 +44,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { calculateInvoiceTotals } from '@/lib/invoice-totals';
 import {
     amountInputToCentavos,
     centavosToAmountInput,
@@ -69,6 +70,7 @@ import type {
     InvoiceTaxRateOption,
     InvoiceType,
     RecurringFrequency,
+    TaxMode,
 } from '@/types';
 import { RECURRING_FREQUENCY_LABELS } from '@/types';
 
@@ -120,7 +122,7 @@ interface FormShape {
     reference: string;
     issue_date: string;
     due_date: string;
-    is_vat_inclusive: boolean;
+    tax_mode: TaxMode;
     notes: string;
     terms: string;
     lines: InvoiceLineDraft[];
@@ -281,7 +283,7 @@ function buildDefaults(mode: Mode, initialContactId: number | null): FormShape {
             reference: '',
             issue_date: today(),
             due_date: '',
-            is_vat_inclusive: false,
+            tax_mode: 'exclusive',
             notes: '',
             terms: '',
             lines: [emptyLine()],
@@ -302,7 +304,7 @@ function buildDefaults(mode: Mode, initialContactId: number | null): FormShape {
         reference: invoice.reference ?? '',
         issue_date: invoice.issue_date,
         due_date: invoice.due_date ?? '',
-        is_vat_inclusive: invoice.is_vat_inclusive,
+        tax_mode: invoice.tax_mode,
         notes: invoice.notes ?? '',
         terms: invoice.terms ?? '',
         lines: invoice.lines.length > 0 ? invoice.lines : [emptyLine()],
@@ -402,30 +404,6 @@ function formatLongDate(date: Date): string {
  * `@/lib/money-input`.
  */
 const QUANTITY_PATTERN = /^-?\d*\.?\d{0,4}$/;
-
-function quantityToNumber(input: string): number {
-    const parsed = Number(input.trim());
-
-    return Number.isNaN(parsed) ? 0 : parsed;
-}
-
-/**
- * Which sales bucket a line falls in, mirroring
- * InvoiceTotalsCalculator::bucketFor(). A line with no rate is treated as
- * exempt, and a VAT rate at 0 bps stays in VATable — the preview must agree
- * with the server rather than quietly presenting a tidier answer.
- */
-function bucketFor(rate: InvoiceTaxRateOption | undefined): string {
-    if (rate === undefined) {
-        return 'exempt';
-    }
-
-    if (rate.type === 'exempt' || rate.type === 'zero_rated') {
-        return rate.type;
-    }
-
-    return 'vatable';
-}
 
 export function InvoiceForm({
     mode,
@@ -555,67 +533,17 @@ export function InvoiceForm({
         return map;
     }, [taxRateOptions]);
 
-    /**
-     * A preview of the document face. Mirrors InvoiceTotalsCalculator:
-     * rounding happens once per line, never on the total, so what is shown
-     * here matches what the server will store to the centavo.
-     */
-    const totals = useMemo(() => {
-        let vatable = 0;
-        let exempt = 0;
-        let zeroRated = 0;
-        let vat = 0;
-
-        form.data.lines.forEach((line) => {
-            const rate =
-                line.tax_rate_id === null
-                    ? undefined
-                    : rateById.get(line.tax_rate_id);
-
-            const extended = Math.round(
-                line.unit_price_centavos * quantityToNumber(line.quantity),
-            );
-
-            const postsTax =
-                rate !== undefined &&
-                rate.rate_bps > 0 &&
-                (rate.type === 'vat_sales' || rate.type === 'vat_purchase');
-
-            let net = extended;
-            let tax = 0;
-
-            if (postsTax) {
-                if (form.data.is_vat_inclusive) {
-                    tax = Math.round(
-                        (extended * rate.rate_bps) / (10000 + rate.rate_bps),
-                    );
-                    net = extended - tax;
-                } else {
-                    tax = Math.round((extended * rate.rate_bps) / 10000);
-                }
-            }
-
-            const bucket = bucketFor(rate);
-
-            if (bucket === 'exempt') {
-                exempt += net;
-            } else if (bucket === 'zero_rated') {
-                zeroRated += net;
-            } else {
-                vatable += net;
-            }
-
-            vat += tax;
-        });
-
-        return {
-            vatable,
-            exempt,
-            zeroRated,
-            vat,
-            total: vatable + exempt + zeroRated + vat,
-        };
-    }, [form.data.lines, form.data.is_vat_inclusive, rateById]);
+    /** A preview of the document face, to the centavo the server will store. */
+    const totals = useMemo(
+        () =>
+            calculateInvoiceTotals(
+                form.data.lines,
+                form.data.tax_mode,
+                rateById,
+            ),
+        [form.data.lines, form.data.tax_mode, rateById],
+    );
+    const isOutsideVat = form.data.tax_mode === 'none';
 
     const updateLine = (
         index: number,
@@ -1085,33 +1013,6 @@ export function InvoiceForm({
                             <InputError message={form.errors.due_date} />
                         </div>
                     </div>
-
-                    <div className="flex items-start gap-3">
-                        <Checkbox
-                            id="is_vat_inclusive"
-                            checked={form.data.is_vat_inclusive}
-                            onCheckedChange={(checked) =>
-                                form.setData(
-                                    'is_vat_inclusive',
-                                    checked === true,
-                                )
-                            }
-                        />
-                        <div className="space-y-1">
-                            <Label
-                                htmlFor="is_vat_inclusive"
-                                className="font-normal"
-                            >
-                                Prices include VAT
-                            </Label>
-                            <p className="text-xs text-muted-foreground">
-                                Tick this when the prices entered are what the
-                                customer pays. The VAT is extracted from them
-                                rather than added on top — the totals come out
-                                the same either way.
-                            </p>
-                        </div>
-                    </div>
                 </CardContent>
             </Card>
 
@@ -1296,8 +1197,17 @@ export function InvoiceForm({
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4 p-0 sm:p-0">
+                    <div className="px-6">
+                        <TaxModeSelect
+                            value={form.data.tax_mode}
+                            onChange={(value) =>
+                                form.setData('tax_mode', value)
+                            }
+                            error={form.errors.tax_mode}
+                        />
+                    </div>
                     <div className="overflow-x-auto">
-                        <Table className="text-sm">
+                        <Table className="min-w-[60rem] text-sm">
                             <TableHeader>
                                 <TableRow className="bg-muted/40 hover:bg-muted/40">
                                     <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">
@@ -1315,7 +1225,10 @@ export function InvoiceForm({
                                             : 'Expense account'}
                                     </TableHead>
                                     <TableHead className="w-[10rem] text-xs tracking-wide text-muted-foreground uppercase">
-                                        VAT
+                                        Tax rate
+                                    </TableHead>
+                                    <TableHead className="w-[8rem] text-right text-xs tracking-wide text-muted-foreground uppercase">
+                                        Tax amount
                                     </TableHead>
                                     <TableHead className="sr-only">
                                         Remove
@@ -1439,7 +1352,9 @@ export function InvoiceForm({
                                         </TableCell>
                                         <TableCell>
                                             <Select
+                                                disabled={isOutsideVat}
                                                 value={
+                                                    isOutsideVat ||
                                                     line.tax_rate_id === null
                                                         ? ''
                                                         : String(
@@ -1457,7 +1372,13 @@ export function InvoiceForm({
                                                     aria-label={`Line ${index + 1} VAT treatment`}
                                                     className="w-full"
                                                 >
-                                                    <SelectValue placeholder="None" />
+                                                    <SelectValue
+                                                        placeholder={
+                                                            isOutsideVat
+                                                                ? 'No tax'
+                                                                : 'None'
+                                                        }
+                                                    />
                                                 </SelectTrigger>
                                                 <SelectContent>
                                                     {taxRateOptions.map(
@@ -1474,6 +1395,17 @@ export function InvoiceForm({
                                                     )}
                                                 </SelectContent>
                                             </Select>
+                                        </TableCell>
+                                        <TableCell
+                                            className="text-right"
+                                            aria-label={`Line ${index + 1} tax amount`}
+                                        >
+                                            <Money
+                                                amount={
+                                                    (totals.lines[index]?.tax ??
+                                                        0) / 100
+                                                }
+                                            />
                                         </TableCell>
                                         <TableCell className="text-right">
                                             <Button
@@ -1560,19 +1492,31 @@ export function InvoiceForm({
                     </CardHeader>
                     <CardContent>
                         <dl className="space-y-2 text-sm">
-                            <TotalRow
-                                label="VATable sales"
-                                centavos={totals.vatable}
-                            />
-                            <TotalRow
-                                label="VAT-exempt sales"
-                                centavos={totals.exempt}
-                            />
-                            <TotalRow
-                                label="Zero-rated sales"
-                                centavos={totals.zeroRated}
-                            />
-                            <TotalRow label="VAT" centavos={totals.vat} />
+                            {isOutsideVat ? (
+                                <TotalRow
+                                    label="Subtotal"
+                                    centavos={totals.subtotal}
+                                />
+                            ) : (
+                                <>
+                                    <TotalRow
+                                        label="VATable sales"
+                                        centavos={totals.vatable}
+                                    />
+                                    <TotalRow
+                                        label="VAT-exempt sales"
+                                        centavos={totals.exempt}
+                                    />
+                                    <TotalRow
+                                        label="Zero-rated sales"
+                                        centavos={totals.zeroRated}
+                                    />
+                                    <TotalRow
+                                        label="VAT"
+                                        centavos={totals.vat}
+                                    />
+                                </>
+                            )}
                             <div className="flex items-center justify-between border-t pt-2 text-base font-medium">
                                 <dt>Total</dt>
                                 <dd>

@@ -1,5 +1,5 @@
 import { useForm, usePoll } from '@inertiajs/react';
-import { Download, Mail, ReceiptText } from 'lucide-react';
+import { Download, Eye, Mail, Printer, ReceiptText } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Money } from '@/components/money';
@@ -25,7 +25,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { createEmailIntentKey } from '@/lib/email-intent';
-import { pdf, send, store } from '@/routes/admin/payments/acknowledgement';
+import {
+    pdf,
+    preview,
+    send,
+    store,
+} from '@/routes/admin/payments/acknowledgement';
 import type { PaymentDetail } from '@/types/payment';
 
 export function PaymentAcknowledgement({
@@ -86,7 +91,7 @@ export function PaymentAcknowledgement({
         <Card>
             <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <CardTitle>Payment acknowledgement</CardTitle>
+                    <CardTitle>Payment receipt</CardTitle>
                     {acknowledgement && (
                         <Badge variant={isVoided ? 'destructive' : 'secondary'}>
                             {isVoided ? 'VOID' : 'Issued'}
@@ -117,12 +122,28 @@ export function PaymentAcknowledgement({
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 {acknowledgement.can.download && (
-                                    <Button asChild variant="outline">
-                                        <a href={pdf(payment.id).url}>
-                                            <Download className="mr-2 h-4 w-4" />
-                                            Download PDF
-                                        </a>
-                                    </Button>
+                                    <>
+                                        <Button asChild variant="outline">
+                                            <a
+                                                href={
+                                                    pdf(payment.id, {
+                                                        query: { inline: 1 },
+                                                    }).url
+                                                }
+                                                target="_blank"
+                                                rel="noreferrer"
+                                            >
+                                                <Printer className="mr-2 h-4 w-4" />
+                                                Preview and print
+                                            </a>
+                                        </Button>
+                                        <Button asChild variant="outline">
+                                            <a href={pdf(payment.id).url}>
+                                                <Download className="mr-2 h-4 w-4" />
+                                                Download PDF
+                                            </a>
+                                        </Button>
+                                    </>
                                 )}
                                 {canSend && (
                                     <Button
@@ -180,8 +201,8 @@ export function PaymentAcknowledgement({
                             <Alert>
                                 <AlertTitle>Payment voided</AlertTitle>
                                 <AlertDescription>
-                                    The acknowledgement is retained with a VOID
-                                    mark. It cannot be sent by email.
+                                    The receipt is retained with a VOID mark. It
+                                    cannot be sent by email.
                                 </AlertDescription>
                             </Alert>
                         )}
@@ -233,9 +254,23 @@ export function PaymentAcknowledgement({
                         ) : (
                             !canCreate && (
                                 <p className="text-sm text-muted-foreground">
-                                    No acknowledgement has been issued.
+                                    No receipt has been issued.
                                 </p>
                             )
+                        )}
+                        {payment.status === 'draft' && (
+                            <div>
+                                <Button asChild variant="outline">
+                                    <a
+                                        href={preview(payment.id).url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                    >
+                                        <Eye className="mr-2 h-4 w-4" />
+                                        Preview draft
+                                    </a>
+                                </Button>
+                            </div>
                         )}
                         {canCreate && (
                             <div>
@@ -250,7 +285,7 @@ export function PaymentAcknowledgement({
                                     <ReceiptText className="mr-2 h-4 w-4" />
                                     {creation.processing
                                         ? 'Creating…'
-                                        : 'Create acknowledgement'}
+                                        : 'Create receipt'}
                                 </Button>
                             </div>
                         )}
@@ -275,13 +310,11 @@ export function PaymentAcknowledgement({
                         <DialogHeader>
                             <DialogTitle>
                                 Email{' '}
-                                {acknowledgement?.number ??
-                                    'payment acknowledgement'}
+                                {acknowledgement?.number ?? 'payment receipt'}
                             </DialogTitle>
                             <DialogDescription>
-                                Send the saved acknowledgement PDF to this
-                                address. Creating an acknowledgement never sends
-                                it automatically.
+                                Send the saved receipt PDF to this address.
+                                Creating a receipt never sends it automatically.
                             </DialogDescription>
                         </DialogHeader>
                         <div className="grid gap-2">

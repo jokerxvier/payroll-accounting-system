@@ -10,6 +10,7 @@ import type {
     InvoiceContactOption,
     InvoiceStudentOption,
     InvoiceTaxRateOption,
+    TaxMode,
 } from '@/types';
 
 const post = vi.fn();
@@ -263,6 +264,65 @@ describe('InvoiceForm', () => {
             (screen.getByLabelText('Line 1 quantity') as HTMLInputElement)
                 .value,
         ).toBe('-1');
+    });
+
+    /* ── Tax option ─────────────────────────────────────────────────── */
+
+    function renderTaxed(taxMode: TaxMode): void {
+        render(
+            <InvoiceForm
+                mode={{
+                    kind: 'edit',
+                    invoice: {
+                        id: 5,
+                        type: 'sales',
+                        contact_id: 1,
+                        lms_student_id: null,
+                        reference: null,
+                        issue_date: '2026-08-01',
+                        due_date: null,
+                        tax_mode: taxMode,
+                        notes: null,
+                        terms: null,
+                        lines: [
+                            {
+                                description: 'Tuition',
+                                quantity: '1',
+                                unit_price_centavos: 112_000,
+                                account_id: 10,
+                                tax_rate_id: 1,
+                            },
+                        ],
+                    },
+                }}
+                contactOptions={CONTACTS}
+                accountOptions={ACCOUNTS}
+                taxRateOptions={RATES}
+            />,
+        );
+    }
+
+    it('shows the tax taken out of a tax-inclusive price, per line and in total', () => {
+        renderTaxed('inclusive');
+
+        expect(screen.getByLabelText('Tax')).toHaveTextContent('Tax inclusive');
+        expect(screen.getByLabelText('Line 1 tax amount')).toHaveTextContent(
+            '120.00',
+        );
+        expect(totalFor('VATable sales')).toContain('1,000.00');
+        expect(totalFor('Total')).toContain('1,120.00');
+    });
+
+    it('charges nothing and locks the rate when there is no tax', () => {
+        renderTaxed('none');
+
+        expect(screen.getByLabelText('Line 1 VAT treatment')).toBeDisabled();
+        expect(screen.getByLabelText('Line 1 tax amount')).toHaveTextContent(
+            '0.00',
+        );
+        expect(totalFor('Subtotal')).toContain('1,120.00');
+        expect(totalFor('Total')).toContain('1,120.00');
+        expect(screen.queryByText('VAT-exempt sales')).not.toBeInTheDocument();
     });
 
     /* ── The totals preview ─────────────────────────────────────────── */

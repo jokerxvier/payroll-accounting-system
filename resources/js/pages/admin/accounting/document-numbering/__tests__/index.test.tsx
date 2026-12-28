@@ -48,7 +48,7 @@ it('previews and saves only the selected organisation document series', () => {
     expect(screen.getByText('CN-2026-00008')).toBeInTheDocument();
     expect(
         screen.getByText(
-            /Existing invoice, bill, credit-note, acknowledgement and statement numbers never change/,
+            /Existing invoice, bill, credit-note, receipt and statement numbers never change/,
         ),
     ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Prefix'), {
@@ -90,7 +90,7 @@ it('saves payment acknowledgement numbering independently', () => {
             series={[
                 {
                     type: 'payment_acknowledgement',
-                    label: 'Payment acknowledgements',
+                    label: 'Payment receipts',
                     prefix: 'PA',
                     padding: 5,
                     reset_annually: true,
@@ -105,7 +105,7 @@ it('saves payment acknowledgement numbering independently', () => {
         target: { value: '10' },
     });
     fireEvent.click(
-        screen.getByRole('button', { name: 'Save payment acknowledgements' }),
+        screen.getByRole('button', { name: 'Save payment receipts' }),
     );
     expect(calls.patch).toHaveBeenCalledWith(
         '/admin/document-numbering',

@@ -29,18 +29,26 @@ final class PaymentAcknowledgementController extends Controller
             return back()->withErrors(['acknowledgement' => $error->getMessage()]);
         }
 
-        return back()->with('success', 'Payment acknowledgement is ready.');
+        return back()->with('success', 'Payment receipt is ready.');
     }
 
-    public function pdf(Payment $payment, PaymentAcknowledgementPdf $pdf): Response|RedirectResponse
+    public function pdf(Request $request, Payment $payment, PaymentAcknowledgementPdf $pdf): Response|RedirectResponse
     {
         $acknowledgement = $this->forPayment($payment);
         Gate::authorize('download', $acknowledgement);
         try {
-            return $pdf->download($acknowledgement);
+            return $pdf->download($acknowledgement, $request->boolean('inline'));
         } catch (DomainException $error) {
             return redirect()->route('admin.payments.show', $payment)->with('error', $error->getMessage());
         }
+    }
+
+    public function preview(Payment $payment, PaymentAcknowledgementPdf $pdf): Response
+    {
+        Gate::authorize('view', $payment);
+        abort_unless($payment->isReceipt() && $payment->isMutable(), 404);
+
+        return $pdf->draftPreview($payment);
     }
 
     public function send(SendPaymentAcknowledgementRequest $request, Payment $payment, SendPaymentAcknowledgementEmail $action): RedirectResponse
@@ -53,10 +61,10 @@ final class PaymentAcknowledgementController extends Controller
             return back()->withErrors(['acknowledgement' => $error->getMessage()]);
         }
         if (in_array($delivery->status, [PaymentAcknowledgementDelivery::STATUS_FAILED, PaymentAcknowledgementDelivery::STATUS_CANCELLED], true)) {
-            return back()->withErrors(['acknowledgement' => $delivery->last_error ?? 'The acknowledgement could not be sent.']);
+            return back()->withErrors(['acknowledgement' => $delivery->last_error ?? 'The receipt could not be sent.']);
         }
 
-        return back()->with('success', $delivery->status === PaymentAcknowledgementDelivery::STATUS_SENT ? 'Payment acknowledgement already sent for this request.' : 'Payment acknowledgement email queued.');
+        return back()->with('success', $delivery->status === PaymentAcknowledgementDelivery::STATUS_SENT ? 'Payment receipt already sent for this request.' : 'Payment receipt email queued.');
     }
 
     private function forPayment(Payment $payment): PaymentAcknowledgement

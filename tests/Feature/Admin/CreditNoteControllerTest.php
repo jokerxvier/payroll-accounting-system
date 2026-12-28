@@ -26,7 +26,7 @@ beforeEach(function (): void {
     $this->officer->syncRoles(['payroll-officer']);
     $this->approver = User::factory()->withoutLmsMirror()->create()->refresh();
     $this->approver->syncRoles(['accountant']);
-    $this->source = Invoice::factory()->create(['type' => 'sales', 'issue_date' => '2026-11-01', 'is_vat_inclusive' => false]);
+    $this->source = Invoice::factory()->create(['type' => 'sales', 'issue_date' => '2026-11-01', 'tax_mode' => 'exclusive']);
     InvoiceLine::factory()->create(['invoice_id' => $this->source->id, 'account_id' => ChartOfAccount::query()->where('code', '4100')->firstOrFail()->id, 'tax_rate_id' => null, 'quantity' => '1.0000', 'unit_price_centavos' => 100000]);
     $this->source = app(ApproveInvoice::class)->execute($this->source, $this->approver->id);
     $this->payload = ['source_invoice_id' => $this->source->id, 'issue_date' => '2026-11-02', 'amount_centavos' => 20000, 'reason' => 'Partial service credit', 'source_invoice_line_ids' => []];

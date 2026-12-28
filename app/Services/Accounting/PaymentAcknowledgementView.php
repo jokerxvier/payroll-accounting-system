@@ -17,7 +17,7 @@ final class PaymentAcknowledgementView
             return null;
         }
         if ($payment->journal_entry_id === null) {
-            return 'This payment has no original accounting entry. Review its posting before creating an acknowledgement.';
+            return 'This payment has no original accounting entry. Review its posting before creating a receipt.';
         }
 
         return null;

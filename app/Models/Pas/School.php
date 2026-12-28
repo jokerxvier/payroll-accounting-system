@@ -51,6 +51,8 @@ use Spatie\Multitenancy\Models\Tenant;
  * @property string $lms_db_password
  * @property string $lms_db_charset
  * @property ?string $email
+ * @property string $invoice_title
+ * @property string $tax_id_label
  * @property ?string $logo_path
  * @property bool $is_active
  * @property ?CarbonImmutable $books_opened_on
@@ -66,7 +68,13 @@ class School extends Tenant
 
     protected $table = 'pas_schools';
 
-    protected $attributes = ['base_currency' => 'PHP', 'currency_display' => 'code', 'currency_locked_at' => null];
+    protected $attributes = ['base_currency' => 'PHP', 'currency_display' => 'code', 'currency_locked_at' => null, 'invoice_title' => 'sales_invoice', 'tax_id_label' => 'TIN'];
+
+    /** What a school may call the document it bills with. */
+    public const INVOICE_TITLES = ['sales_invoice' => 'Sales invoice', 'tax_invoice' => 'Tax invoice'];
+
+    /** @var list<string> TIN in the Philippines, TRN in the UAE. */
+    public const TAX_ID_LABELS = ['TIN', 'TRN'];
 
     /** @var list<string> */
     protected $fillable = [
@@ -75,6 +83,8 @@ class School extends Tenant
         'currency_display',
         'registered_name',
         'tin',
+        'invoice_title',
+        'tax_id_label',
         'business_address',
         'email',
         'logo_path',

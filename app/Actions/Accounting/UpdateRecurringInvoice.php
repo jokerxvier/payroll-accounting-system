@@ -31,7 +31,7 @@ final class UpdateRecurringInvoice
                 'lms_student_id' => $studentId,
                 'student_name' => $studentId === null ? null : ContactStudent::query()->forStudent($studentId)->value('student_name'),
                 'reference' => $data['reference'] ?? null,
-                'is_vat_inclusive' => $data['is_vat_inclusive'],
+                'tax_mode' => $data['tax_mode'],
                 'notes' => $data['notes'] ?? null,
                 'terms' => $data['terms'] ?? null,
                 'frequency' => $data['frequency'],

@@ -79,7 +79,7 @@ function pdfDraftInvoice(string $type = Invoice::TYPE_SALES): Invoice
             'contact_id' => test()->customer->id,
             'issue_date' => '2026-08-01',
             'due_date' => '2026-08-16',
-            'is_vat_inclusive' => false,
+            'tax_mode' => 'exclusive',
         ],
         [[
             'description' => 'Tuition',
