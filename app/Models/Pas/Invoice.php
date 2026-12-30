@@ -11,6 +11,7 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasCurrency;
 use App\Models\User;
 use App\Services\Accounting\InvoiceBalanceService;
+use App\Support\DayBoundary;
 use App\ValueObjects\Money;
 use Carbon\CarbonImmutable;
 use Database\Factories\Pas\InvoiceFactory;
@@ -76,6 +77,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property ?int $approved_by_user_id
  * @property ?CarbonImmutable $sent_at
  * @property ?string $sent_to
+ * @property ?CarbonImmutable $expected_payment_date
+ * @property ?string $expected_payment_note
  * @property ?CarbonImmutable $voided_at
  * @property ?int $voided_by_user_id
  * @property ?string $void_reason
@@ -136,6 +139,23 @@ final class Invoice extends Model
         self::STATUS_PAID,
     ];
 
+    public const EXPECTED_SET = 'set';
+
+    public const EXPECTED_UNSET = 'unset';
+
+    public const EXPECTED_PASSED = 'passed';
+
+    /** Today and the six days after it. */
+    public const EXPECTED_NEXT_7_DAYS = 'next_7_days';
+
+    /** @var list<string> */
+    public const EXPECTED_FILTERS = [
+        self::EXPECTED_SET,
+        self::EXPECTED_UNSET,
+        self::EXPECTED_PASSED,
+        self::EXPECTED_NEXT_7_DAYS,
+    ];
+
     protected $table = 'pas_invoices';
 
     /** @var list<string> */
@@ -174,6 +194,8 @@ final class Invoice extends Model
         'approved_by_user_id',
         'sent_at',
         'sent_to',
+        'expected_payment_date',
+        'expected_payment_note',
         'voided_at',
         'voided_by_user_id',
         'void_reason',
@@ -246,6 +268,7 @@ final class Invoice extends Model
             'approved_at' => 'immutable_datetime',
             'approved_by_user_id' => 'integer',
             'sent_at' => 'immutable_datetime',
+            'expected_payment_date' => 'immutable_date',
             'voided_at' => 'immutable_datetime',
             'voided_by_user_id' => 'integer',
         ];
@@ -317,6 +340,15 @@ final class Invoice extends Model
         return $this->isIssued();
     }
 
+    /**
+     * Issued with a balance left — the row-level twin of
+     * {@see scopeOutstanding()}. Only these can carry an expected date.
+     */
+    public function isAwaitingPayment(): bool
+    {
+        return $this->isIssued() && $this->balanceDue()->centavos() > 0;
+    }
+
     /* ── Money ──────────────────────────────────────────────────────── */
 
     public function total(): Money
@@ -380,6 +412,30 @@ final class Invoice extends Model
     public function scopeOutstanding(Builder $query): Builder
     {
         return $query->issued()->whereRaw('amount_paid_centavos + amount_credited_centavos < total_centavos');
+    }
+
+    /**
+     * Narrow to open documents by their expected payment date.
+     *
+     * Every option is limited to documents still owed, because a date on a
+     * paid one is history and would bury the ones someone has to chase.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeExpectedPayment(Builder $query, string $filter, CarbonImmutable $today): Builder
+    {
+        $start = DayBoundary::start($today);
+
+        return match ($filter) {
+            self::EXPECTED_SET => $query->outstanding()->whereNotNull('expected_payment_date'),
+            self::EXPECTED_UNSET => $query->outstanding()->whereNull('expected_payment_date'),
+            self::EXPECTED_PASSED => $query->outstanding()->where('expected_payment_date', '<', $start),
+            self::EXPECTED_NEXT_7_DAYS => $query->outstanding()
+                ->where('expected_payment_date', '>=', $start)
+                ->where('expected_payment_date', '<=', DayBoundary::end($today->addDays(6))),
+            default => $query,
+        };
     }
 
     /**

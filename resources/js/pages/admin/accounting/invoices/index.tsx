@@ -1,5 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    ArrowUp,
+    ArrowUpDown,
     CalendarClock,
     ChevronRight,
     FileText,
@@ -11,6 +13,10 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import {
+    ExpectedPaymentDialog,
+    expectedPaymentLabel,
+} from '@/components/admin/expected-payment-dialog';
 import { InvoiceSectionNav } from '@/components/admin/invoice-section-nav';
 import { InvoiceStatusBadge } from '@/components/admin/invoice-status-badge';
 import { EmptyState } from '@/components/empty-state';
@@ -54,7 +60,12 @@ import {
     index as invoiceIndex,
     show as invoiceShow,
 } from '@/routes/admin/invoices';
-import type { InvoiceIndexProps, InvoiceRow, InvoiceType } from '@/types';
+import type {
+    ExpectedPaymentFilter,
+    InvoiceIndexProps,
+    InvoiceRow,
+    InvoiceType,
+} from '@/types';
 
 const ALL = 'all';
 
@@ -65,8 +76,10 @@ export default function InvoiceIndex({
 }: InvoiceIndexProps) {
     const [pendingDelete, setPendingDelete] = useState<InvoiceRow | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
+    const [scheduling, setScheduling] = useState<InvoiceRow | null>(null);
 
     const isSales = filters.type === 'sales';
+    const expectedLabel = expectedPaymentLabel(filters.type);
 
     /*
      * The shared filter hook rather than another hand-rolled navigate().
@@ -88,6 +101,8 @@ export default function InvoiceIndex({
             status: filters.status ?? '',
             from: filters.from ?? '',
             to: filters.to ?? '',
+            expected: filters.expected ?? '',
+            sort: filters.sort ?? '',
         },
         invoiceIndex().url,
     );
@@ -99,7 +114,8 @@ export default function InvoiceIndex({
         current.contact_id !== '' ||
         current.status !== '' ||
         current.from !== '' ||
-        current.to !== '';
+        current.to !== '' ||
+        current.expected !== '';
 
     /** Paging carries the filters but is never merged into them. */
     const goPage = (page: number): void => {
@@ -114,6 +130,8 @@ export default function InvoiceIndex({
             'status',
             'from',
             'to',
+            'expected',
+            'sort',
         ] as const) {
             if (current[key]) {
                 query[key] = current[key];
@@ -213,6 +231,7 @@ export default function InvoiceIndex({
                                 type: value as InvoiceType,
                                 status: '',
                                 contact_id: '',
+                                expected: '',
                             })
                         }
                     >
@@ -249,6 +268,44 @@ export default function InvoiceIndex({
                             </SelectItem>
                             <SelectItem value="paid">Paid</SelectItem>
                             <SelectItem value="voided">Voided</SelectItem>
+                        </SelectContent>
+                    </Select>
+
+                    <Select
+                        value={current.expected === '' ? ALL : current.expected}
+                        onValueChange={(value) =>
+                            apply({
+                                expected:
+                                    value === ALL
+                                        ? ''
+                                        : (value as ExpectedPaymentFilter),
+                            })
+                        }
+                    >
+                        <SelectTrigger
+                            className="w-[13rem]"
+                            aria-label={`Filter by ${expectedLabel.toLowerCase()}`}
+                        >
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={ALL}>
+                                {isSales
+                                    ? 'Any expected date'
+                                    : 'Any planned date'}
+                            </SelectItem>
+                            <SelectItem value="next_7_days">
+                                Next 7 days
+                            </SelectItem>
+                            <SelectItem value="passed">
+                                Date passed, unpaid
+                            </SelectItem>
+                            <SelectItem value="set">
+                                Unpaid with a date
+                            </SelectItem>
+                            <SelectItem value="unset">
+                                Unpaid, no date
+                            </SelectItem>
                         </SelectContent>
                     </Select>
 
@@ -297,6 +354,7 @@ export default function InvoiceIndex({
                                     status: '',
                                     from: '',
                                     to: '',
+                                    expected: '',
                                 })
                             }
                         >
@@ -362,6 +420,44 @@ export default function InvoiceIndex({
                                             <TableHead className="text-xs tracking-wide text-muted-foreground uppercase">
                                                 Due
                                             </TableHead>
+                                            <TableHead
+                                                aria-sort={
+                                                    current.sort === 'expected'
+                                                        ? 'ascending'
+                                                        : 'none'
+                                                }
+                                                className="text-xs tracking-wide text-muted-foreground uppercase"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    className="-mx-1 inline-flex items-center gap-1 rounded px-1 uppercase hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                                    title={
+                                                        current.sort ===
+                                                        'expected'
+                                                            ? 'Sorted soonest first. Click for newest issued first.'
+                                                            : 'Sort soonest first'
+                                                    }
+                                                    onClick={() =>
+                                                        apply({
+                                                            sort:
+                                                                current.sort ===
+                                                                'expected'
+                                                                    ? ''
+                                                                    : 'expected',
+                                                        })
+                                                    }
+                                                >
+                                                    {isSales
+                                                        ? 'Expected'
+                                                        : 'Planned'}
+                                                    {current.sort ===
+                                                    'expected' ? (
+                                                        <ArrowUp className="h-3 w-3" />
+                                                    ) : (
+                                                        <ArrowUpDown className="h-3 w-3" />
+                                                    )}
+                                                </button>
+                                            </TableHead>
                                             <TableHead className="text-right text-xs tracking-wide text-muted-foreground uppercase">
                                                 Total
                                             </TableHead>
@@ -388,7 +484,16 @@ export default function InvoiceIndex({
                                         {invoices.data.map((row) => (
                                             <TableRow key={row.id}>
                                                 <TableCell className="font-mono text-xs">
-                                                    {row.number ?? '—'}
+                                                    <Link
+                                                        href={
+                                                            invoiceShow({
+                                                                invoice: row.id,
+                                                            }).url
+                                                        }
+                                                        className="underline-offset-4 hover:underline"
+                                                    >
+                                                        {row.number ?? '—'}
+                                                    </Link>
                                                     {row.is_recurring ? (
                                                         <span
                                                             className="mt-0.5 flex items-center gap-1 font-sans text-[10px] text-muted-foreground"
@@ -410,6 +515,46 @@ export default function InvoiceIndex({
                                                 </TableCell>
                                                 <TableCell className="text-muted-foreground tabular-nums">
                                                     {row.due_date ?? '—'}
+                                                </TableCell>
+                                                <TableCell className="max-w-[9rem]">
+                                                    {row.can
+                                                        .set_expected_payment ? (
+                                                        <button
+                                                            type="button"
+                                                            className="rounded tabular-nums underline decoration-dotted underline-offset-4 hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                                            aria-label={`${expectedLabel} for ${row.number ?? `#${row.id}`}: ${row.expected_payment_date ?? 'not set'}`}
+                                                            onClick={() =>
+                                                                setScheduling(
+                                                                    row,
+                                                                )
+                                                            }
+                                                        >
+                                                            {row.expected_payment_date ??
+                                                                'Set date'}
+                                                        </button>
+                                                    ) : (
+                                                        <span className="tabular-nums">
+                                                            {row.expected_payment_date ??
+                                                                '—'}
+                                                        </span>
+                                                    )}
+                                                    {row.expected_payment_passed && (
+                                                        <span className="block text-xs text-destructive">
+                                                            Date passed
+                                                        </span>
+                                                    )}
+                                                    {row.expected_payment_note && (
+                                                        <span
+                                                            className="block truncate text-xs text-muted-foreground"
+                                                            title={
+                                                                row.expected_payment_note
+                                                            }
+                                                        >
+                                                            {
+                                                                row.expected_payment_note
+                                                            }
+                                                        </span>
+                                                    )}
                                                 </TableCell>
                                                 <TableCell className="text-right">
                                                     <Money
@@ -493,6 +638,13 @@ export default function InvoiceIndex({
                     </div>
                 ) : null}
             </PageContainer>
+
+            {scheduling && (
+                <ExpectedPaymentDialog
+                    invoice={scheduling}
+                    onClose={() => setScheduling(null)}
+                />
+            )}
 
             <AlertDialog
                 open={pendingDelete !== null}
