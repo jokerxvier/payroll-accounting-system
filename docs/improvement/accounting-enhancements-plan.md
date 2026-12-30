@@ -1,7 +1,7 @@
 # Accounting Enhancements Plan
 
 **Source:** client PDF "Accounting System Enhancement Requirements" (8 pages, created 18 December 2026).
-**Reviewed:** 28 December 2026, against branch `fix/hide-demo-login-on-uat` (`b1b687b`).
+**Reviewed:** 28 December 2026, and again on 30 December 2026 with Phase 12 built. The copy received on 30 December is byte-for-byte the same file, so the requirements have not changed. The second review added what the sample screenshots show and the text does not.
 **Status:** Phase 12 is built and awaits client acceptance. The rest is proposed. `rules/PLAN.md` stays authoritative; add these phases there once the scope is agreed.
 
 ## Summary
@@ -14,7 +14,24 @@ Three points need the client before the affected work starts:
 2. **Bank feeds and reconciliation were explicit non-goals of Phase 5.** Approving those two requests reverses a recorded scope decision.
 3. **The role table names quotations and purchase orders.** Neither module exists, and the PDF does not ask for them elsewhere.
 
+## What the sample screenshots add
+
+The PDF's samples come from the client's current accounting software. They show things the written requirements never ask for, so each needs a yes or no rather than a guess.
+
+| Sample | Shows | Treatment |
+|---|---|---|
+| Bills to pay (item 6a) | A "Planned date" on each bill | Ask: E12 |
+| Invoices to collect (item 6a) | "Expected date" with notes on each invoice | Ask: E12 |
+| Invoices to collect | "Overdue by" in days, a sent marker, and a strip with the item count and total | Include in Phase 13 |
+| Invoices to collect | 1,415 open invoices in one list | Design for it: page and filter on the server, and keep the selection across pages |
+| Invoices to collect | Bulk Print, Email and Copy buttons | Leave out unless asked; the text requests bulk *recording* only |
+| Invoices to collect | A "Deposit" button: many receipts banked as one amount | Ask: E13 |
+| Bills to pay | Small daily expenses (taxi, phone load, meals) entered as bills | Supports E6 |
+| Account transactions (item 10) | Spent, Received, Balance, transaction source and a status | Phase 14, except source and status, which are bank reconciliation and belong to Phase 16 |
+
 ## What exists today
+
+This table records the position before Phase 12. Items 1, 2 and 4 are now built.
 
 The PDF's own numbering is kept. It uses "6" twice, so those are 6a and 6b.
 
@@ -45,21 +62,25 @@ Each has a recommendation, so work can start as soon as it is confirmed.
 
 | ID | Question | Recommendation | Blocks |
 |---|---|---|---|
-| E1 | What is a "branch" or "entity"? | Treat *entity* as the existing organisation. If they need branches within one, add an optional branch tag to documents and journal lines, and build it **before** Phase 13, because retrofitting it touches every report. | 13–17 |
+| E1 | What is a "branch" or "entity"? | Treat *entity* as the existing organisation. If they need branches within one, add an optional branch tag to documents and journal lines, and build it **before** bulk recording (13b), because retrofitting it touches every report. | 13b, 14–17 |
 | E2 | Does "No tax" mean VAT-exempt or outside VAT? | Outside VAT: a separate line in the tax summary, never counted as VAT-exempt sales. | 12, 14 |
 | E3 | Is "payment receipt" only a new name? | Yes. It remains an internal document, not a BIR official receipt, which D7 put out of scope. Existing `PA-` numbers stay. | 12 |
 | E4 | One layout for all organisations? | One layout, with the title ("Tax invoice" or "Sales invoice") and tax label (TRN or TIN) set per organisation. Ask for a receipt sample too; the PDF only includes an invoice. | 12 |
-| E5 | When items from several suppliers are selected, what is recorded? | One payment per supplier, posted together or not at all. One payment across suppliers would break the rule that a payment has one contact. | 13 |
-| E6 | What are "recorded expenses"? | Supplier bills. The samples (taxi fare, phone load) can be entered as bills. A petty-cash or expense-claim module is separate scope. | 13 |
+| E5 | When items from several suppliers are selected, what is recorded? | One payment per supplier, posted together or not at all. One payment across suppliers would break the rule that a payment has one contact. | 13b |
+| E6 | What are "recorded expenses"? | Supplier bills. The samples (taxi fare, phone load) can be entered as bills. A petty-cash or expense-claim module is separate scope. | 13b |
 | E7 | Which tax rules and reporting categories apply, per country? | Finance supplies them. The PDF itself requires this before the tax summary is built. | Tax summary in 14 |
 | E8 | Is an automatic bank feed required now? | No. Ship manual statement import first. A feed needs a chosen provider, bank coverage and a contract. | 16 |
 | E9 | Who owns logins: the LMS or this system? | Both. LMS users keep signing in as now; administrators can also create payroll-only users. This changes the "LMS is the identity master" rule and needs password reset switched on. | 15 |
 | E10 | Are quotations and purchase orders wanted? | Leave out. Give Sales and Purchases access to what exists. | 15 |
 | E11 | If a manually added employee later appears in the LMS? | Provide a "link to LMS staff" action that keeps their payroll history. | 17 |
+| E12 | Should bills carry a planned payment date, and invoices an expected date with notes? | Yes, as one optional date and note per document, used for sorting and filtering only. It never changes the due date or ageing. | 13c |
+| E13 | When several customers' payments reach the bank as one deposit, should the system group them? | Yes, group them for display and for matching in Phase 16. Each customer still gets their own payment, receipt and ledger entry. | 13b |
+| E14 | May someone who cannot post use bulk recording? | Yes, but only to save drafts. Posting stays with the roles that post today. | 13b |
 
 Also ask:
 
 - What account type "Card Collection" should be. The table leaves it blank; a clearing account that settles into the bank is the usual treatment.
+- Whether "audit trail of user activities" (item 14) means changes to records, or also sign-ins and page views.
 - Whether item 15 is complete. It has a "1." and nothing after it.
 
 ## Delivery phases
@@ -96,32 +117,61 @@ The order puts visible, low-risk changes first. Permissions come before banking 
 
 ### Phase 13: Registers and bulk recording (PDF 3, 5, 6a)
 
-**Needs:** E1, E5, E6.
+Three parts, each its own pull request. **13a needs no client answer and can start now.**
 
-- [ ] Move the payment list's filters into one query used by the screen, its totals and every export, so the counts cannot disagree.
-- [ ] Export Receipts and Payments Out to Excel, CSV and PDF, with currency and period in the heading.
-- [ ] Separate "Receive payments" and "Pay bills" pages listing every open document, with filters, original, paid, credited and outstanding amounts, and multi-select.
-- [ ] Editable amount per document, defaulting to the full balance, with allocated and unapplied totals.
-- [ ] Review step showing account, date, method and allocations, then a posting summary.
-- [ ] `RecordBulkPayments` action composing the existing `ApplyPaymentAllocations` and `PostPayment`, in one transaction, with a one-time submission key so a double click cannot post twice.
+#### 13a: Register totals and exports (PDF 5)
 
-**Watch:** a currency filter is unnecessary, since each organisation has one fixed currency. Posting must keep its current role limits.
+- [ ] Move the filters in `PaymentController::index()` into one `PaymentRegisterQuery`, used by the screen, its totals and every export, so they cannot disagree.
+- [ ] Show the record count, total amount and total unapplied above the list, for the whole filtered set and not just the page.
+- [ ] Export Receipts and Payments Out to Excel, CSV and PDF, reusing the format handling in `ExportsLedgerReports`. Columns: reference, contact, date, account, method, amount, unapplied, status, ledger entry number. The heading names the organisation, currency, period and filters.
+- [ ] Total drafts, posted and voided payments separately, so a voided payment never inflates the figure.
 
-**Accept when:** selecting documents from three suppliers posts three balanced payments or none; allocating above a balance is refused, including when someone else pays the document mid-review; exported rows and totals equal the filtered screen.
+**Accept when:** for every filter combination tested, the exported rows and totals equal the screen, including across more than one page.
+
+#### 13b: Bulk recording (PDF 3, 6a)
+
+**Needs:** E1, E5, E6, E13, E14.
+
+- [ ] "Receive payments" and "Pay bills" pages listing every open document. Columns: number, contact, date, due date, days overdue, original, paid, credited, outstanding. Filters: contact, reference, due date, status.
+- [ ] Paginate and filter on the server; keep the selection and running total while the user moves between pages. Mark a document that is already on another draft payment.
+- [ ] Editable amount per document, defaulting to the full balance. An amount received above the selected total is held as an advance, and only when one contact is selected, because otherwise nobody can say whose it is.
+- [ ] Review step: account, date, method, and one line per contact showing the payment that will be created.
+- [ ] `pas_payment_batches`: organisation, type, date, account, method, total, creator and a unique submission key. `pas_payments` gets a nullable `payment_batch_id`. The batch groups payments; it holds no balance and posts nothing itself.
+- [ ] `RecordBulkPayments`: one payment per contact, composing `ApplyPaymentAllocations` and `PostPayment` inside one transaction. Repeating a submission key returns the first result instead of posting twice.
+- [ ] Without posting rights, the same page saves the batch as drafts, which a poster can post together.
+- [ ] Summary page listing each payment, its receipt and its ledger entry, or an error naming the document that stopped the batch.
+
+**Watch:**
+- Drafts do not reduce an invoice's balance, so two drafts can target the same bill. `PostPayment` rechecks under lock and refuses; the batch must then roll back completely.
+- The whole organisation row is locked while posting. Cap a batch (200 documents to start) and measure on MySQL.
+- `PostPayment` refuses a date earlier than credit note activity on the invoice. One such invoice stops the batch, so check it at the review step.
+- Voiding stays per payment. A batch is not voided as a unit.
+- A currency filter is unnecessary, since each organisation has one fixed currency.
+- A new monetary table needs `HasCurrency` and an entry in `OrganisationCurrency::TABLES`.
+
+**Accept when:** selecting documents from three suppliers posts three balanced payments or none; submitting twice posts once; allocating above a balance is refused, including when someone else pays the document mid-review; a user without posting rights can only produce drafts.
+
+#### 13c: Planned and expected dates
+
+**Needs:** E12. Skip it if the answer is no.
+
+- [ ] Optional expected date and note on open invoices and bills, editable from the list without changing the issued document, with a filter and sort.
+
+**Branches:** if E1 adds a branch tag, the filter joins both lists and both exports. Nothing in 13a has to be redone for it.
 
 ### Phase 14: Reports, drill-down and search (PDF 6b, 7, 8, 9, 10, 11)
 
 **Needs:** E1; E7 for the tax summary only.
 
 - [ ] **Account summary:** built on `LedgerReportService::trialBalance()`, not a second calculation.
-- [ ] **Account detail:** add transaction type, a link to the source document, attachments where they exist, and text search to the general ledger. When searching, keep each row's true running balance.
+- [ ] **Account detail:** for cash and bank accounts, label the columns Received and Spent as in the sample. Add transaction type, a link to the source document, attachments where they exist, and text search to the general ledger. When searching, keep each row's true running balance.
 - [ ] **Dashboard links:** make the tiles clickable. Cash can cover several accounts, so it opens a combined cash view; receivables and payables open their ledgers.
 - [ ] **Credit note report:** the requested columns, filters, totals and export.
 - [ ] **Outstanding invoices:** summary by customer, drill-down to invoices, both exportable. Reuse the ageing bands in `ReceivablesService`.
 - [ ] **Sales tax summary:** by treatment and rate, from document lines and credit notes, with a line reconciling it to the existing ledger-based tax report.
 - [ ] **Global search:** a header search over contacts, invoices, bills, payments, credit notes and journal entries. Filter by type, match amounts exactly, limit results per type, and query only the types the user may view. Bank transactions join in Phase 16.
 
-**Watch:** `ReceivablesService` uses each invoice's *current* balance. An "as of" date in the past would be wrong unless payments and credits are replayed by date, as the contact statements do. Either build that or offer today only.
+**Watch:** the comment at the top of `ReceivablesService` still says credit notes do not exist, although the code subtracts them; correct it in this phase. `ReceivablesService` uses each invoice's *current* balance. An "as of" date in the past would be wrong unless payments and credits are replayed by date, as the contact statements do. Either build that or offer today only.
 
 **Accept when:** the account summary agrees with the trial balance; outstanding totals agree with the receivables control account, with opening items explained; tax totals reconcile to the VAT accounts; search never returns a record the user cannot open.
 
@@ -184,4 +234,6 @@ The order puts visible, low-risk changes first. Permissions come before banking 
 
 ## Next step
 
-Send the client E1–E11 and the two extra questions. Phase 12 needs only E2, E3 and E4.
+1. Merge Phase 12 (pull request #6) and get the client's acceptance of both layouts, their receipt sample, and confirmation of E2, E3 and E4.
+2. Start 13a. It needs no answers.
+3. Send the client the remaining questions. E1, E5, E6, E13 and E14 unblock bulk recording, the largest daily time saver in the PDF. E1 is the most expensive to answer late.
