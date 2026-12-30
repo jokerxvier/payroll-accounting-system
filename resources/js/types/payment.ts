@@ -178,8 +178,20 @@ export interface PaymentFormOptions {
     canDemoFill?: boolean;
 }
 
+/** One status's share of the filtered register. Statuses are never summed. */
+export interface PaymentRegisterTotal {
+    status: PaymentStatus;
+    count: number;
+    amount_centavos: number;
+    unapplied_centavos: number;
+}
+
 export interface PaymentIndexProps {
     payments: Paginator<PaymentRow>;
+    /** The whole filtered set, not the page. Only statuses that have any. */
+    totals: PaymentRegisterTotal[];
+    /** Above this many payments the server refuses a PDF. */
+    pdfRowLimit: number;
     filters: {
         type: PaymentType;
         /** Free text over reference, gateway reference, notes and payer name. */

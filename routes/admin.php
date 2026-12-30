@@ -350,6 +350,9 @@ Route::middleware(['auth', 'verified'])
             ->parameters(['recurring-invoices' => 'recurringInvoice'])
             ->except(['show', 'create', 'store']);
 
+        // Before the resource, or `export` is read as a payment id.
+        Route::get('payments/export', [PaymentController::class, 'export'])->name('payments.export');
+
         // Phase 5 Slice 7 — payments and allocation.
         //
         // The post / void transitions are registered BEFORE the resource so

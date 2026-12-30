@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PaymentStatusBadge } from '@/components/admin/payment-status-badge';
+import { ReportExportMenu } from '@/components/admin/report-export-menu';
 import { EmptyState } from '@/components/empty-state';
 import { Money } from '@/components/money';
 import { PageContainer } from '@/components/page-container';
@@ -50,15 +51,23 @@ import {
     create as paymentCreate,
     destroy as paymentDestroy,
     edit as paymentEdit,
+    exportMethod as paymentExport,
     index as paymentIndex,
     show as paymentShow,
 } from '@/routes/admin/payments';
-import type { PaymentIndexProps, PaymentRow, PaymentType } from '@/types';
+import type {
+    PaymentIndexProps,
+    PaymentRegisterTotal,
+    PaymentRow,
+    PaymentType,
+} from '@/types';
 
 const ALL = 'all';
 
 export default function PaymentIndex({
     payments,
+    totals,
+    pdfRowLimit,
     filters,
     can,
 }: PaymentIndexProps) {
@@ -117,6 +126,16 @@ export default function PaymentIndex({
         });
     };
 
+    const canExportPdf = payments.total <= pdfRowLimit;
+
+    // Built from the filters the server applied, not from what is being typed,
+    // so the file always matches the list on screen.
+    const exportUrl = paymentExport({
+        query: Object.fromEntries(
+            Object.entries(filters).filter(([, value]) => value !== null),
+        ),
+    }).url;
+
     const handleConfirmDelete = (): void => {
         if (pendingDelete === null) {
             return;
@@ -153,22 +172,31 @@ export default function PaymentIndex({
                             : 'Money paid to suppliers, and which bills it settles. Anything not applied is held as an advance.'
                     }
                     actions={
-                        can.create ? (
-                            <Button asChild>
-                                <Link
-                                    href={
-                                        paymentCreate({
-                                            query: { type: filters.type },
-                                        }).url
-                                    }
-                                >
-                                    <Plus className="mr-1 h-4 w-4" />
-                                    {isReceipt
-                                        ? 'Record a receipt'
-                                        : 'Record a payment'}
-                                </Link>
-                            </Button>
-                        ) : undefined
+                        <>
+                            <ReportExportMenu
+                                baseUrl={exportUrl}
+                                disabled={payments.total === 0}
+                                formats={
+                                    canExportPdf ? undefined : ['xlsx', 'csv']
+                                }
+                            />
+                            {can.create ? (
+                                <Button asChild>
+                                    <Link
+                                        href={
+                                            paymentCreate({
+                                                query: { type: filters.type },
+                                            }).url
+                                        }
+                                    >
+                                        <Plus className="mr-1 h-4 w-4" />
+                                        {isReceipt
+                                            ? 'Record a receipt'
+                                            : 'Record a payment'}
+                                    </Link>
+                                </Button>
+                            ) : null}
+                        </>
                     }
                 />
 
@@ -297,6 +325,15 @@ export default function PaymentIndex({
                         {payments.total === 1 ? 'payment' : 'payments'}
                     </span>
                 </div>
+
+                {canExportPdf ? null : (
+                    <p className="text-xs text-muted-foreground">
+                        PDF export holds up to {pdfRowLimit.toLocaleString()}{' '}
+                        payments. Narrow the dates to use it.
+                    </p>
+                )}
+
+                {totals.length > 0 ? <RegisterTotals totals={totals} /> : null}
 
                 {payments.data.length === 0 ? (
                     <EmptyState
@@ -521,6 +558,56 @@ export default function PaymentIndex({
                 </AlertDialogContent>
             </AlertDialog>
         </>
+    );
+}
+
+/**
+ * What the filtered list adds up to, across every page.
+ *
+ * One group per status and no grand total: a draft has moved no money and a
+ * voided payment was reversed, so a sum of all three means nothing.
+ */
+function RegisterTotals({ totals }: { totals: PaymentRegisterTotal[] }) {
+    return (
+        <Card>
+            <CardContent className="flex flex-wrap gap-x-12 gap-y-4">
+                {totals.map((total) => (
+                    <section
+                        key={total.status}
+                        aria-label={`Total ${total.status}`}
+                        className="space-y-2"
+                    >
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                            <PaymentStatusBadge status={total.status} />
+                            {total.count}{' '}
+                            {total.count === 1 ? 'payment' : 'payments'}
+                        </div>
+                        <dl className="flex gap-6 text-sm">
+                            <div>
+                                <dt className="text-xs text-muted-foreground">
+                                    Amount
+                                </dt>
+                                <dd className="font-medium">
+                                    <Money
+                                        amount={total.amount_centavos / 100}
+                                    />
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-muted-foreground">
+                                    Unapplied
+                                </dt>
+                                <dd className="font-medium">
+                                    <Money
+                                        amount={total.unapplied_centavos / 100}
+                                    />
+                                </dd>
+                            </div>
+                        </dl>
+                    </section>
+                ))}
+            </CardContent>
+        </Card>
     );
 }
 
