@@ -77,6 +77,22 @@ Each has a recommendation, so work can start as soon as it is confirmed.
 | E13 | When several customers' payments reach the bank as one deposit, should the system group them? | Yes, group them for display and for matching in Phase 16. Each customer still gets their own payment, receipt and ledger entry. | 13b |
 | E14 | May someone who cannot post use bulk recording? | Yes, but only to save drafts. Posting stays with the roles that post today. | 13b |
 
+### Client answers, 31 December 2026
+
+| ID | Answer | Status |
+|---|---|---|
+| E1 | They have branches, in the UAE. Which ones, and whether they share one company and TRN, was not said. | **Open.** Branches of one company need the branch tag; separate companies can each be an organisation, which already works. |
+| E2 | "No tax" is shown separately from VAT-exempt. | Confirmed |
+| E3 | Asked whether the receipt is internal only, they asked for it to be optional. It already is: staff create one only when needed. | **Open:** internal or official |
+| E4 | They have a preferred receipt format. | **Open:** sample not received |
+| E5 | They want different suppliers, paid by bank or cash, recorded at once. They did not object to one payment per supplier. | Go ahead as recommended |
+| E6 | Yes, provided they can add suppliers. Contacts already allows it. | Confirmed |
+| E12 | Yes, but optional. | Confirmed |
+| E13 | Yes, but "based on the invoice issued by the supplier", which does not answer a question about customer deposits. | **Open** |
+| E14 | Staff who cannot post may prepare payments for approval. | Confirmed |
+
+E7–E11 have not been put to the client yet.
+
 Also ask:
 
 - What account type "Card Collection" should be. The table leaves it blank; a clearing account that settles into the bank is the usual treatment.
@@ -100,7 +116,7 @@ The order puts visible, low-risk changes first. Permissions come before banking 
 - [x] Rename "payment acknowledgement" to "payment receipt" in screens, PDF, email, filenames and document-numbering labels. **Keep the table, class and stored type names**: renaming those is risk with no user benefit.
 - [x] Print the journal entry number on new receipts. Add preview and print. Show a watermarked draft preview for unposted payments, with no receipt number.
 
-**Decisions used:** the recommended answers to E2, E3 and E4. The user told us to proceed on 28 December 2026; the client has not confirmed them.
+**Decisions used:** the recommended answers to E2, E3 and E4. The user told us to proceed on 28 December 2026. The client confirmed E2 on 31 December; E3 and the receipt sample for E4 are still open.
 
 **Choices made while building:**
 - A document with no tax prints "Invoice" where the school's title is "Tax invoice", because it charges none.
@@ -130,7 +146,7 @@ Three parts, each its own pull request. **13a needs no client answer and can sta
 
 #### 13b: Bulk recording (PDF 3, 6a)
 
-**Needs:** E1, E5, E6, E13, E14.
+**Needs:** E1 and E13. E5, E6 and E14 are answered.
 
 - [ ] "Receive payments" and "Pay bills" pages listing every open document. Columns: number, contact, date, due date, days overdue, original, paid, credited, outstanding. Filters: contact, reference, due date, status.
 - [ ] Paginate and filter on the server; keep the selection and running total while the user moves between pages. Mark a document that is already on another draft payment.
@@ -153,7 +169,7 @@ Three parts, each its own pull request. **13a needs no client answer and can sta
 
 #### 13c: Planned and expected dates
 
-**Needs:** E12. Skip it if the answer is no.
+**Needs:** nothing. E12 is answered: wanted, and optional.
 
 - [ ] Optional expected date and note on open invoices and bills, editable from the list without changing the issued document, with a filter and sort.
 
@@ -234,6 +250,6 @@ Three parts, each its own pull request. **13a needs no client answer and can sta
 
 ## Next step
 
-1. Merge Phase 12 (pull request #6) and get the client's acceptance of both layouts, their receipt sample, and confirmation of E2, E3 and E4.
-2. Start 13a. It needs no answers.
-3. Send the client the remaining questions. E1, E5, E6, E13 and E14 unblock bulk recording, the largest daily time saver in the PDF. E1 is the most expensive to answer late.
+1. Merge Phase 12 (pull request #6) and 13a (pull request #7).
+2. Build 13c. It needs no further answers.
+3. Get the client's follow-up answers: E1 first, because it decides whether a branch tag is built before 13b; then E3, the receipt sample, and E13.
