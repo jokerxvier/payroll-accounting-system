@@ -18,7 +18,25 @@ env:
 jobs:
   backend:
     name: Backend (PHP)
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which the locked Playwright cannot
+    # install a browser on. Move this forward together with Playwright.
+    runs-on: ubuntu-24.04
+
+    # Stands in for the read-only LMS database. The app's own tables stay on
+    # in-memory sqlite (see env above); nothing here outlives the job.
+    services:
+      lms:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root
+          MYSQL_DATABASE: lms_fixture
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
 
     steps:
       - uses: actions/checkout@v4
@@ -71,8 +89,23 @@ jobs:
         env:
           PAO_DISABLE: '1'
 
+      - name: Load synthetic LMS data
+        # The tests get a SELECT-only login, so a write to the LMS fails here
+        # even if it slips past ReadOnlyModel.
+        run: |
+          mysql -h 127.0.0.1 -uroot lms_fixture < tests/Fixtures/lms/lms.sql
+          mysql -h 127.0.0.1 -uroot -e "CREATE USER 'lms_reader'@'%' IDENTIFIED BY 'ci-reader'; GRANT SELECT ON lms_fixture.* TO 'lms_reader'@'%';"
+        env:
+          MYSQL_PWD: ci-root
+
       - name: Pest (PHP tests)
         run: php artisan test --compact
+        env:
+          LMS_DB_HOST: 127.0.0.1
+          LMS_DB_PORT: '3306'
+          LMS_DB_DATABASE: lms_fixture
+          LMS_DB_USERNAME: lms_reader
+          LMS_DB_PASSWORD: ci-reader
 
   frontend:
     name: Frontend (Node)
