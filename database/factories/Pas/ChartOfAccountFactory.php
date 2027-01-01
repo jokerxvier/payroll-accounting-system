@@ -26,7 +26,9 @@ class ChartOfAccountFactory extends Factory
     public function definition(): array
     {
         return [
-            'code' => (string) fake()->unique()->numberBetween(1000, 9999),
+            // Five digits, so a random code never collides with the four-digit
+            // codes that tests and the seeded chart write by hand.
+            'code' => (string) fake()->unique()->numberBetween(10_000, 99_999),
             'name' => fake()->words(2, true),
             'type' => ChartOfAccount::TYPE_EXPENSE,
             'subtype' => null,
