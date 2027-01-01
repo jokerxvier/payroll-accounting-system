@@ -116,12 +116,14 @@ beforeEach(function (): void {
     Storage::fake('local');
     Storage::fake('public');
     app(Kernel::class)->prependMiddleware(BillAttachmentBrowserMultipart::class);
-    $this->travelTo(CarbonImmutable::parse('2026-11-29 09:00:00', 'Asia/Manila'));
     $this->seed(AccountingCatalogSeeder::class);
+    // The new bill form dates a bill from the browser's own clock, which
+    // travelTo() cannot move. Keep the server on real time as well, and open a
+    // period around today, so approval works whatever day the suite runs.
     AccountingPeriod::factory()->create([
-        'code' => 'ATTACHMENTS-2026',
-        'start_date' => '2026-01-01',
-        'end_date' => '2026-12-31',
+        'code' => 'ATTACHMENTS',
+        'start_date' => CarbonImmutable::today()->subYear(),
+        'end_date' => CarbonImmutable::today()->addYear(),
     ]);
     $actor = User::factory()->withoutLmsMirror()->create();
     $actor->syncRoles(['accountant']);
