@@ -93,6 +93,22 @@ Each has a recommendation, so work can start as soon as it is confirmed.
 
 E7–E11 have not been put to the client yet.
 
+### Client answers, 1 January 2027
+
+These replace the open rows above.
+
+| ID | Answer | Status |
+|---|---|---|
+| E1 | The branches share one TRN. | **Decided:** one organisation with an optional branch tag, built before 13b. |
+| E3 | The user chooses for each receipt: issue an official receipt, or keep it for internal use. | **Partly open.** The choice is agreed. What "official" must mean, and for which country, is not. Receipts currently print "not an official tax receipt", and D7 put BIR receipts out of scope. |
+| E4 | They will send a receipt sample. | **Open:** not received |
+| E13 | They asked whether the question meant the system balance or money received. They would record each payment under its customer and choose bank or cash. | **Working assumption:** no deposit grouping in 13b. Each customer's payment is recorded separately. Revisit it with bank matching in Phase 16. |
+
+They also asked to create their own bank, cash, card and other payment accounts, and to sort transactions by them. This mostly exists: an asset account marked as cash in the Chart of Accounts can be chosen on a payment. Two points remain:
+
+- "Card" is not in the list of payment methods. Add it in 13b.
+- Some of the example banks are Philippine, while the operation is in the UAE. An organisation has one currency, so a peso account cannot sit in a dirham organisation. **Open:** ask whether all the accounts use one currency.
+
 Also ask:
 
 - What account type "Card Collection" should be. The table leaves it blank; a clearing account that settles into the bank is the usual treatment.
@@ -146,7 +162,7 @@ Three parts, each its own pull request. **13a needs no client answer and can sta
 
 #### 13b: Bulk recording (PDF 3, 6a)
 
-**Needs:** E1 and E13. E5, E6 and E14 are answered.
+**Needs:** the branch tag (E1), built first. E5, E6, E13 and E14 are answered well enough to start.
 
 - [ ] "Receive payments" and "Pay bills" pages listing every open document. Columns: number, contact, date, due date, days overdue, original, paid, credited, outstanding. Filters: contact, reference, due date, status.
 - [ ] Paginate and filter on the server; keep the selection and running total while the user moves between pages. Mark a document that is already on another draft payment.
@@ -155,6 +171,7 @@ Three parts, each its own pull request. **13a needs no client answer and can sta
 - [ ] `pas_payment_batches`: organisation, type, date, account, method, total, creator and a unique submission key. `pas_payments` gets a nullable `payment_batch_id`. The batch groups payments; it holds no balance and posts nothing itself.
 - [ ] `RecordBulkPayments`: one payment per contact, composing `ApplyPaymentAllocations` and `PostPayment` inside one transaction. Repeating a submission key returns the first result instead of posting twice.
 - [ ] Without posting rights, the same page saves the batch as drafts, which a poster can post together.
+- [ ] Add "Card" to the payment methods.
 - [ ] Summary page listing each payment, its receipt and its ledger entry, or an error naming the document that stopped the batch.
 
 **Watch:**
@@ -252,4 +269,5 @@ Three parts, each its own pull request. **13a needs no client answer and can sta
 
 1. Merge Phase 12 (pull request #6) and 13a (pull request #7).
 2. Build 13c. It needs no further answers.
-3. Get the client's follow-up answers: E1 first, because it decides whether a branch tag is built before 13b; then E3, the receipt sample, and E13.
+3. Build the optional branch tag (E1), then 13b.
+4. Get the remaining answers: what an official receipt must be (E3), the receipt sample (E4), and whether all bank accounts use one currency.
