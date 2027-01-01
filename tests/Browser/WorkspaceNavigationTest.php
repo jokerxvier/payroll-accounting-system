@@ -116,7 +116,11 @@ it('keeps payroll and accounting page widths and gutters aligned', function (int
         '/admin/workspaces/accounting/reports' => 'Accounting reports',
         '/admin/workspaces/accounting/settings' => 'Accounting settings',
     ] as $url => $title) {
-        $page->navigate($url)->assertScript('document.querySelector("h1").textContent', $title)
+        // Pest gives each attempt one second, then retries. On a slow CI runner
+        // the abandoned load's reply arrives late and is read as the answer to a
+        // later check, so let the page finish loading the first time.
+        $page->navigate($url, ['timeout' => 15_000])
+            ->assertScript('document.querySelector("h1").textContent', $title)
             ->assertScript($geometry, $expected)
             ->assertScript('document.documentElement.scrollWidth <= window.innerWidth')
             ->assertNoJavaScriptErrors();
