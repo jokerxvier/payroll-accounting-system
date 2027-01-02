@@ -40,6 +40,9 @@ function statementAuditFiles(): array
         'app/Support/Centavos.php',
         'app/Exports/BalanceSheetExport.php',
         'app/Exports/IncomeStatementExport.php',
+        'app/Exports/PaymentRegisterExport.php',
+        'app/Services/Accounting/PaymentRegister.php',
+        'resources/views/reports/payment-register-pdf.blade.php',
         'resources/views/reports/balance-sheet-pdf.blade.php',
         'resources/views/reports/income-statement-pdf.blade.php',
     ]);

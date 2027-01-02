@@ -7,7 +7,9 @@ namespace App\Http\Controllers\Admin\Accounting;
 use App\Actions\Accounting\ApplyPaymentAllocations;
 use App\Actions\Accounting\PostPayment;
 use App\Actions\Accounting\VoidPayment;
+use App\Concerns\ExportsLedgerReports;
 use App\Exceptions\ClosedAccountingPeriodException;
+use App\Exports\PaymentRegisterExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Accounting\AccountingDocumentCreateRequest;
 use App\Http\Requests\Admin\Accounting\PaymentRequest;
@@ -18,18 +20,23 @@ use App\Models\Pas\Payment;
 use App\Models\Pas\PaymentAllocation;
 use App\Services\Accounting\InvoiceBalanceService;
 use App\Services\Accounting\PaymentAcknowledgementView;
+use App\Services\Accounting\PaymentRegister;
+use App\Services\Accounting\PaymentRegisterFilters;
 use App\Services\OrganisationCurrency;
-use App\Support\DayBoundary;
+use App\Support\CurrencyFormatter;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
+use Maatwebsite\Excel\Facades\Excel;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * Admin surface for payments — Phase 5 Slice 7.
@@ -46,64 +53,80 @@ use RuntimeException;
  */
 final class PaymentController extends Controller
 {
+    use ExportsLedgerReports;
+
     private const PER_PAGE = 25;
 
-    public function __construct(private readonly PaymentAcknowledgementView $acknowledgements) {}
+    /**
+     * dompdf holds the whole table in memory, about 0.4 MB a row. This keeps
+     * a PDF inside PHP's default 128 MB; a longer list goes to Excel.
+     */
+    private const PDF_ROW_LIMIT = 200;
+
+    public function __construct(
+        private readonly PaymentAcknowledgementView $acknowledgements,
+        private readonly PaymentRegister $register,
+    ) {}
 
     public function index(Request $request): Response
     {
         Gate::authorize('viewAny', Payment::class);
 
-        $type = (string) $request->query('type', Payment::TYPE_RECEIPT);
-        $type = in_array($type, Payment::TYPES, true) ? $type : Payment::TYPE_RECEIPT;
-        $status = (string) $request->query('status', '');
-        $search = trim((string) $request->query('search', ''));
+        $filters = PaymentRegisterFilters::fromRequest($request);
 
-        // Bounds are inclusive at both ends, and go through DayBoundary
-        // rather than a bare 'Y-m-d': a `date` column compared to a plain
-        // date string drops the last day of the range under SQLite.
-        $from = DayBoundary::parse($request->query('from'));
-        $to = DayBoundary::parse($request->query('to'));
-
-        $after = $from !== null ? DayBoundary::start($from) : null;
-        $before = $to !== null ? DayBoundary::end($to) : null;
-
-        $payments = Payment::query()
-            // `journalEntry` joins the list to the books: a posted payment
-            // shows the entry it wrote, so somebody reconciling can get from
-            // the receipt to the ledger without opening the payment first.
-            ->with([
-                'contact:id,name',
-                'cashAccount:id,code,name',
-                'journalEntry:id,entry_number,status',
-            ])
-            ->ofType($type)
-            ->when(
-                in_array($status, Payment::STATUSES, true),
-                fn ($query) => $query->where('status', $status),
-            )
-            ->matching($search)
-            ->when($after !== null, fn ($query) => $query->where('payment_date', '>=', $after))
-            ->when($before !== null, fn ($query) => $query->where('payment_date', '<=', $before))
-            ->orderByDesc('payment_date')
-            ->orderByDesc('id')
+        $payments = $this->register->rows($filters)
             ->paginate(self::PER_PAGE)
             ->withQueryString()
             ->through(fn (Payment $payment): array => $this->summarise($payment));
 
         return Inertia::render('admin/accounting/payments/index', [
             'payments' => $payments,
-            'filters' => [
-                'type' => $type,
-                'search' => $search !== '' ? $search : null,
-                'status' => $status !== '' ? $status : null,
-                'from' => $from?->toDateString(),
-                'to' => $to?->toDateString(),
-            ],
+            'totals' => $this->register->totals($filters),
+            'pdfRowLimit' => self::PDF_ROW_LIMIT,
+            'filters' => $filters->toArray(),
             'can' => [
                 'create' => Gate::allows('create', Payment::class),
             ],
         ]);
+    }
+
+    /**
+     * The register as a file: the list's own filters, every page of it.
+     */
+    public function export(Request $request): BinaryFileResponse|HttpResponse
+    {
+        Gate::authorize('viewAny', Payment::class);
+
+        $format = $this->resolveExportFormat($request);
+        $filters = PaymentRegisterFilters::fromRequest($request);
+
+        abort_if(
+            $format === 'pdf' && $this->register->query($filters)->count() > self::PDF_ROW_LIMIT,
+            422,
+            sprintf('A PDF holds up to %s payments. Narrow the dates, or export to Excel.', number_format(self::PDF_ROW_LIMIT)),
+        );
+
+        ['payments' => $payments, 'totals' => $totals] = $this->register->export($filters);
+
+        $school = CurrencyFormatter::school();
+        $schoolName = $school === null ? '' : ($school->registered_name ?: $school->name);
+        $currency = CurrencyFormatter::code();
+
+        if ($format === 'pdf') {
+            return $this->renderPdf('reports.payment-register-pdf', [
+                'filters' => $filters,
+                'payments' => $payments,
+                'totals' => $totals,
+                'schoolName' => $schoolName,
+                'currency' => $currency,
+            ], $filters->filename($format));
+        }
+
+        return Excel::download(
+            new PaymentRegisterExport($filters, $payments, $totals, $schoolName, $currency, forCsv: $format === 'csv'),
+            $filters->filename($format),
+            $this->writerTypeFor($format),
+        );
     }
 
     public function create(AccountingDocumentCreateRequest $request): Response
