@@ -29,6 +29,9 @@ function statementAuditFiles(): array
 
     return array_map(static fn (string $path): string => $root.'/'.$path, [
         'app/Services/Accounting/Reports/FinancialStatementService.php',
+        'app/Exports/CreditNoteReportExport.php',
+        'app/Services/Accounting/Reports/CreditNoteReport.php',
+        'resources/views/reports/credit-notes-pdf.blade.php',
         'app/Services/Accounting/Reports/StatementColumnResolver.php',
         'app/Services/Accounting/Reports/StatementColumnSet.php',
         'app/Services/Accounting/Reports/StatementColumn.php',

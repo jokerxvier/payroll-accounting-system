@@ -205,7 +205,7 @@ it('resolves all destination permissions without querying financial data', funct
         $permissions = app(WorkspacePermissions::class)->forUser($user, School::current());
         $dataQueries = array_filter(DB::getQueryLog(), fn (array $query): bool => ! str_contains($query['query'], 'pas_permissions'));
         expect($dataQueries)->toBe([])
-            ->and($permissions)->toHaveCount(38)
+            ->and($permissions)->toHaveCount(39)
             ->and($permissions['payroll.tax-report'])->toBeTrue()
             ->and($permissions['accounting.tax-report'])->toBeTrue()
             ->and($permissions['administration.currencies'])->toBeFalse()

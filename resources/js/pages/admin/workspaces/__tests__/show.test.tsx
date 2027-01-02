@@ -96,6 +96,7 @@ it('preserves the accounting report links for an auditor', () => {
         'General ledger',
         'Journal report',
         'Accounting tax report',
+        'Credit note report',
     ]) {
         expect(screen.getByRole('link', { name })).toBeInTheDocument();
     }

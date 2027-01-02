@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\Accounting\ContactController;
 use App\Http\Controllers\Admin\Accounting\ContactImportController;
 use App\Http\Controllers\Admin\Accounting\ContactStatementController;
 use App\Http\Controllers\Admin\Accounting\CreditNoteController;
+use App\Http\Controllers\Admin\Accounting\CreditNoteReportController;
 use App\Http\Controllers\Admin\Accounting\DocumentNumberingController;
 use App\Http\Controllers\Admin\Accounting\FinancialDashboardController;
 use App\Http\Controllers\Admin\Accounting\FinancialStatementController;
@@ -434,6 +435,8 @@ Route::middleware(['auth', 'verified'])
         // require being handed the school's profit.
         Route::get('reports/invoice-dashboard', ReceivablesDashboardController::class)
             ->name('reports.invoice-dashboard');
+        Route::get('reports/credit-notes', [CreditNoteReportController::class, 'index'])->name('reports.credit-notes');
+        Route::get('reports/credit-notes/export', [CreditNoteReportController::class, 'export'])->name('reports.credit-notes.export');
         Route::get('reports/accounting-tax', [AccountingTaxReportController::class, 'index'])->name('reports.accounting-tax');
         Route::get('reports/accounting-tax/export', [AccountingTaxReportController::class, 'export'])->name('reports.accounting-tax.export');
 
