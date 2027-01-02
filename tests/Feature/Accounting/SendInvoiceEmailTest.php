@@ -117,7 +117,7 @@ function handMadeDraft(): Invoice
             'contact_id' => test()->customer->id,
             'issue_date' => '2026-08-01',
             'due_date' => '2026-08-16',
-            'is_vat_inclusive' => false,
+            'tax_mode' => 'exclusive',
         ],
         [[
             'description' => 'Tuition',
@@ -497,7 +497,7 @@ it('refuses to send a purchase bill', function () {
             'type' => Invoice::TYPE_PURCHASE,
             'contact_id' => $supplier->id,
             'issue_date' => '2026-08-01',
-            'is_vat_inclusive' => false,
+            'tax_mode' => 'exclusive',
         ],
         [[
             'description' => 'Classroom supplies',

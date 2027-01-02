@@ -62,7 +62,7 @@ function line(int $unitPriceCentavos, ?TaxRate $rate = null, string $quantity = 
 
 it('computes a VAT-exclusive sale', function () {
     // ₱10,000.00 at 12% → ₱1,200.00 VAT → ₱11,200.00.
-    $totals = calculator()->calculate([line(1_000_000, vatRate())], false);
+    $totals = calculator()->calculate([line(1_000_000, vatRate())], 'exclusive');
 
     expect($totals->vatableSalesCentavos)->toBe(1_000_000)
         ->and($totals->vatCentavos)->toBe(120_000)
@@ -75,8 +75,8 @@ it('reaches identical figures when the same sale is keyed VAT-inclusive', functi
     // The operator types the gross the customer pays. Same sale, same
     // invoice — this is the property that makes the inclusive flag a data
     // entry convenience rather than a second kind of transaction.
-    $exclusive = calculator()->calculate([line(1_000_000, vatRate())], false);
-    $inclusive = calculator()->calculate([line(1_120_000, vatRate())], true);
+    $exclusive = calculator()->calculate([line(1_000_000, vatRate())], 'exclusive');
+    $inclusive = calculator()->calculate([line(1_120_000, vatRate())], 'inclusive');
 
     expect($inclusive->vatableSalesCentavos)->toBe($exclusive->vatableSalesCentavos)
         ->and($inclusive->vatCentavos)->toBe($exclusive->vatCentavos)
@@ -88,7 +88,7 @@ it('never lets an inclusive line drift from the price that was keyed', function 
     // every price — the reason the net is derived by subtraction rather than
     // by a second rounded division.
     foreach ([1, 7, 99, 333, 1_050, 99_999, 1_120_000, 7_777_777] as $gross) {
-        $totals = calculator()->calculate([line($gross, vatRate())], true);
+        $totals = calculator()->calculate([line($gross, vatRate())], 'inclusive');
 
         expect($totals->totalCentavos())->toBe($gross, "gross {$gross} did not round-trip");
     }
@@ -97,7 +97,7 @@ it('never lets an inclusive line drift from the price that was keyed', function 
 /* ── The three sales buckets ────────────────────────────────────────── */
 
 it('puts exempt sales in their own bucket with no tax', function () {
-    $totals = calculator()->calculate([line(500_000, exemptRate())], false);
+    $totals = calculator()->calculate([line(500_000, exemptRate())], 'exclusive');
 
     expect($totals->vatExemptSalesCentavos)->toBe(500_000)
         ->and($totals->vatCentavos)->toBe(0)
@@ -112,7 +112,7 @@ it('keeps zero-rated sales separate from exempt', function () {
     $totals = calculator()->calculate([
         line(500_000, exemptRate()),
         line(300_000, zeroRatedRate()),
-    ], false);
+    ], 'exclusive');
 
     expect($totals->vatExemptSalesCentavos)->toBe(500_000)
         ->and($totals->zeroRatedSalesCentavos)->toBe(300_000)
@@ -125,7 +125,7 @@ it('splits a mixed invoice across all three buckets', function () {
         line(1_000_000, vatRate()),
         line(500_000, exemptRate()),
         line(300_000, zeroRatedRate()),
-    ], false);
+    ], 'exclusive');
 
     expect($totals->vatableSalesCentavos)->toBe(1_000_000)
         ->and($totals->vatExemptSalesCentavos)->toBe(500_000)
@@ -136,7 +136,7 @@ it('splits a mixed invoice across all three buckets', function () {
 });
 
 it('treats a line with no tax rate as exempt', function () {
-    $totals = calculator()->calculate([line(250_000)], false);
+    $totals = calculator()->calculate([line(250_000)], 'exclusive');
 
     expect($totals->vatExemptSalesCentavos)->toBe(250_000)
         ->and($totals->vatCentavos)->toBe(0);
@@ -146,7 +146,7 @@ it('leaves a misconfigured 0% VAT rate in VATable sales rather than hiding it', 
     // A vat_sales rate at 0 bps is a data problem. Reclassifying it as
     // zero-rated would produce a plausible-looking invoice and bury the
     // mistake, so it stays in the bucket its type declares.
-    $totals = calculator()->calculate([line(400_000, vatRate(0))], false);
+    $totals = calculator()->calculate([line(400_000, vatRate(0))], 'exclusive');
 
     expect($totals->vatableSalesCentavos)->toBe(400_000)
         ->and($totals->zeroRatedSalesCentavos)->toBe(0)
@@ -163,7 +163,7 @@ it('rounds each line separately so the total matches the printed lines', functio
         line(5, vatRate()),
         line(5, vatRate()),
         line(5, vatRate()),
-    ], false);
+    ], 'exclusive');
 
     expect(array_column($totals->lines, 'tax'))->toBe([1, 1, 1])
         ->and($totals->vatCentavos)->toBe(3)
@@ -179,7 +179,7 @@ it('always reports a total equal to the sum of its line figures', function () {
         line(7, zeroRatedRate()),
     ];
 
-    $totals = calculator()->calculate($lines, false);
+    $totals = calculator()->calculate($lines, 'exclusive');
 
     $summed = array_sum(array_column($totals->lines, 'net'))
         + array_sum(array_column($totals->lines, 'tax'));
@@ -190,7 +190,7 @@ it('always reports a total equal to the sum of its line figures', function () {
 it('handles a one-centavo line', function () {
     // ₱0.01 at 12% is ₱0.0012, which rounds to nothing. The line still
     // belongs in VATable sales.
-    $totals = calculator()->calculate([line(1, vatRate())], false);
+    $totals = calculator()->calculate([line(1, vatRate())], 'exclusive');
 
     expect($totals->vatableSalesCentavos)->toBe(1)
         ->and($totals->vatCentavos)->toBe(0)
@@ -198,7 +198,7 @@ it('handles a one-centavo line', function () {
 });
 
 it('returns zeros for an invoice with no lines', function () {
-    $totals = calculator()->calculate([], false);
+    $totals = calculator()->calculate([], 'exclusive');
 
     expect($totals->totalCentavos())->toBe(0)
         ->and($totals->lines)->toBe([]);
@@ -207,7 +207,7 @@ it('returns zeros for an invoice with no lines', function () {
 /* ── Quantity ───────────────────────────────────────────────────────── */
 
 it('multiplies by a whole quantity', function () {
-    $totals = calculator()->calculate([line(150_000, vatRate(), '3.0000')], false);
+    $totals = calculator()->calculate([line(150_000, vatRate(), '3.0000')], 'exclusive');
 
     expect($totals->vatableSalesCentavos)->toBe(450_000)
         ->and($totals->vatCentavos)->toBe(54_000);
@@ -216,7 +216,7 @@ it('multiplies by a whole quantity', function () {
 it('multiplies by a fractional quantity without a float', function () {
     // 2.5 × ₱1,000.00 = ₱2,500.00. Rounding happens once, folded into the
     // same division that divides the quantity scale out.
-    $totals = calculator()->calculate([line(100_000, vatRate(), '2.5000')], false);
+    $totals = calculator()->calculate([line(100_000, vatRate(), '2.5000')], 'exclusive');
 
     expect($totals->vatableSalesCentavos)->toBe(250_000)
         ->and($totals->vatCentavos)->toBe(30_000);
@@ -225,7 +225,7 @@ it('multiplies by a fractional quantity without a float', function () {
 it('keeps the smallest expressible quantity exact', function () {
     // (float) '0.0001' * 10000 is the conversion that silently yields
     // 0.9999999 and floors to zero. Parsed as a string it stays exact.
-    $totals = calculator()->calculate([line(1_000_000, exemptRate(), '0.0001')], false);
+    $totals = calculator()->calculate([line(1_000_000, exemptRate(), '0.0001')], 'exclusive');
 
     expect($totals->vatExemptSalesCentavos)->toBe(100);
 });
@@ -234,7 +234,7 @@ it('accepts a negative quantity for a discount line', function () {
     $totals = calculator()->calculate([
         line(1_000_000, vatRate()),
         line(100_000, vatRate(), '-1.0000'),
-    ], false);
+    ], 'exclusive');
 
     expect($totals->vatableSalesCentavos)->toBe(900_000)
         ->and($totals->vatCentavos)->toBe(120_000 - 12_000)
@@ -242,14 +242,32 @@ it('accepts a negative quantity for a discount line', function () {
 });
 
 it('refuses a quantity that is not a 4-place decimal', function () {
-    expect(fn () => calculator()->calculate([line(100_000, null, 'abc')], false))
+    expect(fn () => calculator()->calculate([line(100_000, null, 'abc')], 'exclusive'))
         ->toThrow(InvalidArgumentException::class, 'not a decimal');
+});
+
+/* ── Tax modes ──────────────────────────────────────────────────────── */
+
+it('prices one sale three ways', function (string $mode, int $vatable, int $untaxed, int $vat, int $total) {
+    $totals = calculator()->calculate([line(89_950, vatRate(500))], $mode);
+
+    expect([$totals->vatableSalesCentavos, $totals->vatExemptSalesCentavos, $totals->vatCentavos])
+        ->toBe([$vatable, $untaxed, $vat])
+        ->and($totals->toHeaderAttributes()['total_centavos'])->toBe($total);
+})->with([
+    'tax added on top' => ['exclusive', 89_950, 0, 4_498, 94_448],
+    'tax taken out of the price' => ['inclusive', 85_667, 0, 4_283, 89_950],
+    'no tax, whatever rate the line carries' => ['none', 0, 89_950, 0, 89_950],
+]);
+
+it('refuses a tax mode it does not know', function () {
+    expect(fn () => calculator()->calculate([line(100)], 'vat-ish'))->toThrow(InvalidArgumentException::class);
 });
 
 /* ── applyTo ────────────────────────────────────────────────────────── */
 
 it('writes the computed figures onto the lines and the invoice', function () {
-    $invoice = new Invoice(['is_vat_inclusive' => false]);
+    $invoice = new Invoice(['tax_mode' => 'exclusive']);
     $lines = [line(1_000_000, vatRate()), line(500_000, exemptRate())];
 
     calculator()->applyTo($invoice, $lines);
@@ -265,7 +283,7 @@ it('writes the computed figures onto the lines and the invoice', function () {
 });
 
 it('reads the inclusive flag from the invoice it is applied to', function () {
-    $invoice = new Invoice(['is_vat_inclusive' => true]);
+    $invoice = new Invoice(['tax_mode' => 'inclusive']);
 
     calculator()->applyTo($invoice, [line(1_120_000, vatRate())]);
 
@@ -275,7 +293,7 @@ it('reads the inclusive flag from the invoice it is applied to', function () {
 });
 
 it('leaves an applied invoice satisfying its own consistency invariant', function () {
-    $invoice = new Invoice(['is_vat_inclusive' => false]);
+    $invoice = new Invoice(['tax_mode' => 'exclusive']);
 
     calculator()->applyTo($invoice, [
         line(1_234_567, vatRate()),

@@ -572,7 +572,7 @@ final class InvoiceController extends Controller
         return [
             ...$this->summarise($invoice),
             'currency_display' => app(InvoicePdf::class)->metadata($invoice)['currency_display'] ?? 'code',
-            'is_vat_inclusive' => $invoice->is_vat_inclusive,
+            'tax_mode' => $invoice->tax_mode,
             'vatable_sales_centavos' => $invoice->vatable_sales_centavos,
             'vat_exempt_sales_centavos' => $invoice->vat_exempt_sales_centavos,
             'zero_rated_sales_centavos' => $invoice->zero_rated_sales_centavos,
@@ -664,7 +664,7 @@ final class InvoiceController extends Controller
             'reference' => $invoice->reference,
             'issue_date' => $invoice->issue_date->toDateString(),
             'due_date' => $invoice->due_date?->toDateString(),
-            'is_vat_inclusive' => $invoice->is_vat_inclusive,
+            'tax_mode' => $invoice->tax_mode,
             'notes' => $invoice->notes,
             'terms' => $invoice->terms,
             'lines' => $invoice->lines->map(fn (InvoiceLine $line): array => [

@@ -50,7 +50,7 @@ function attachmentBillPayload(array $extra = []): array
 {
     return array_replace([
         'type' => 'purchase', 'contact_id' => test()->supplier->id, 'issue_date' => '2026-11-10', 'due_date' => '2026-11-17',
-        'reference' => 'SUPPLIER-001', 'is_vat_inclusive' => false, 'notes' => null, 'terms' => null,
+        'reference' => 'SUPPLIER-001', 'tax_mode' => 'exclusive', 'notes' => null, 'terms' => null,
         'lines' => [['description' => 'School supplies', 'quantity' => '1', 'unit_price_centavos' => 100_000,
             'account_id' => test()->expense->id, 'tax_rate_id' => null]],
     ], $extra);

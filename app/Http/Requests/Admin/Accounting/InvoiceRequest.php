@@ -68,7 +68,7 @@ class InvoiceRequest extends FormRequest
             // are ordinary, and a due date before the issue date is always
             // a typo.
             'due_date' => ['nullable', 'date', 'after_or_equal:issue_date'],
-            'is_vat_inclusive' => ['required', 'boolean'],
+            'tax_mode' => ['required', Rule::in(Invoice::TAX_MODES)],
             'notes' => ['nullable', 'string', 'max:2000'],
             'terms' => ['nullable', 'string', 'max:2000'],
 

@@ -382,7 +382,7 @@ function scheduleStartedFromInvoice(string $issueDate = '2026-08-01'): Recurring
             'contact_id' => test()->customer->id,
             'issue_date' => $issueDate,
             'due_date' => null,
-            'is_vat_inclusive' => false,
+            'tax_mode' => 'exclusive',
         ],
         [[
             'description' => 'Tuition',

@@ -34,7 +34,7 @@ class RecurringInvoiceFactory extends Factory
             'lms_student_id' => null,
             'student_name' => null,
             'reference' => null,
-            'is_vat_inclusive' => false,
+            'tax_mode' => 'exclusive',
             'notes' => null,
             'terms' => null,
             'frequency' => RecurringInvoice::FREQUENCY_MONTHLY,

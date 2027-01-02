@@ -27,7 +27,7 @@ final class UpdateOrganisationSettings
         DB::transaction(function () use ($school, $data, $actorId, $logo): void {
             $locked = OrganisationCurrency::lock($school->id);
             $locked->fill(array_intersect_key($data, array_flip([
-                'registered_name', 'tin', 'business_address', 'email', 'base_currency', 'currency_display',
+                'registered_name', 'tin', 'invoice_title', 'tax_id_label', 'business_address', 'email', 'base_currency', 'currency_display',
             ])));
             $locked->save();
 

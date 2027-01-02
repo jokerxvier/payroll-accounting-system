@@ -154,7 +154,7 @@ export default function DocumentNumberingIndex({
             <PageContainer>
                 <PageHeader
                     title="Document numbering"
-                    description="Internal references for this organisation’s new documents. Existing invoice, bill, credit-note, acknowledgement and statement numbers never change."
+                    description="Internal references for this organisation’s new documents. Existing invoice, bill, credit-note, receipt and statement numbers never change."
                 />
                 <form
                     onSubmit={(event) => {

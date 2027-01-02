@@ -68,7 +68,7 @@ final class StartInvoiceSchedule
             // looked up again — the two must agree about who was taught.
             'student_name' => $invoice->student_name,
             'reference' => $invoice->reference,
-            'is_vat_inclusive' => $invoice->is_vat_inclusive,
+            'tax_mode' => $invoice->tax_mode,
             'notes' => $invoice->notes,
             'terms' => $invoice->terms,
             'frequency' => (string) $recurrence['frequency'],

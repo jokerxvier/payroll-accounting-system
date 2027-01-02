@@ -17,6 +17,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\AccountingCatalogSeeder;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -147,4 +148,45 @@ it('exposes configurable acknowledgement numbering without altering payment refe
     $this->patch(route('admin.document-numbering.update'), ['type' => 'payment_acknowledgement', 'prefix' => 'ACK', 'padding' => 4, 'reset_annually' => false, 'next_number' => 7, 'year' => 2026])->assertSessionHasNoErrors();
     $this->post(route('admin.payments.acknowledgement.store', $this->payment))->assertSessionHasNoErrors();
     expect(PaymentAcknowledgement::query()->sole()->number)->toBe('ACK-0007')->and($this->payment->fresh()->reference)->toBe('BANK-ORIGINAL-123');
+});
+
+it('opens an issued receipt in the browser for preview and printing', function (): void {
+    $this->actingAs($this->officer)->post(route('admin.payments.acknowledgement.store', $this->payment))->assertSessionHasNoErrors();
+
+    $inline = $this->get(route('admin.payments.acknowledgement.pdf', ['payment' => $this->payment, 'inline' => 1]))->assertOk();
+    $download = $this->get(route('admin.payments.acknowledgement.pdf', $this->payment))->assertOk();
+
+    expect($inline->headers->get('Content-Disposition'))->toStartWith('inline; filename="payment-receipt-')
+        ->and($download->headers->get('Content-Disposition'))->toStartWith('attachment; ')
+        ->and($inline->getContent())->toBe($download->getContent());
+});
+
+it('previews a draft payment without issuing or numbering anything', function (): void {
+    $draft = Payment::factory()->create(['reference' => 'DRAFT-REF', 'amount_centavos' => 25_000]);
+    $seen = [];
+    View::composer('payment-acknowledgements.pdf', function ($view) use (&$seen): void {
+        $seen = $view->getData()['document'];
+    });
+
+    $response = $this->actingAs($this->officer)->get(route('admin.payments.acknowledgement.preview', $draft))
+        ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    $html = view('payment-acknowledgements.pdf', ['document' => $seen, 'logo' => null])->render();
+
+    expect($response->getContent())->toStartWith('%PDF')
+        ->and($html)->toContain('class="watermark">DRAFT', 'Draft, not a receipt', 'DRAFT-REF')
+        ->not->toContain('This receipt confirms', 'Ledger entry')
+        ->and($seen['number'])->toBeNull()
+        ->and(PaymentAcknowledgement::query()->count())->toBe(0);
+});
+
+it('refuses a receipt preview for posted payments, money paid out and signed-out visitors', function (): void {
+    $paidOut = Payment::factory()->create(['type' => Payment::TYPE_DISBURSEMENT]);
+    $this->get(route('admin.payments.acknowledgement.preview', $this->payment))->assertRedirect(route('login'));
+    $this->actingAs($this->officer)->get(route('admin.payments.acknowledgement.preview', $this->payment))->assertNotFound();
+    $this->get(route('admin.payments.acknowledgement.preview', $paidOut))->assertNotFound();
+
+    $employee = User::factory()->withoutLmsMirror()->create();
+    $employee->syncRoles(['employee']);
+    $draft = Payment::factory()->create();
+    $this->actingAs($employee)->get(route('admin.payments.acknowledgement.preview', $draft))->assertForbidden();
 });

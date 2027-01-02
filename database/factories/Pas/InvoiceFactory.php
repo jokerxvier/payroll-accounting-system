@@ -40,7 +40,7 @@ class InvoiceFactory extends Factory
             'issue_date' => CarbonImmutable::now()->startOfDay(),
             'due_date' => CarbonImmutable::now()->startOfDay()->addDays(30),
             'status' => Invoice::STATUS_DRAFT,
-            'is_vat_inclusive' => false,
+            'tax_mode' => 'exclusive',
             'vatable_sales_centavos' => 0,
             'vat_exempt_sales_centavos' => 0,
             'zero_rated_sales_centavos' => 0,
@@ -74,7 +74,7 @@ class InvoiceFactory extends Factory
 
     public function vatInclusive(): self
     {
-        return $this->state(fn (): array => ['is_vat_inclusive' => true]);
+        return $this->state(fn (): array => ['tax_mode' => 'inclusive']);
     }
 
     public function on(CarbonImmutable $date): self

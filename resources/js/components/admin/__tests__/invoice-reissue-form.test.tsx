@@ -73,7 +73,7 @@ const props: InvoiceReissueProps = {
         reference: 'AED-RECURRING-DEMO',
         issue_date: '2026-11-30',
         due_date: '2026-12-07',
-        is_vat_inclusive: false,
+        tax_mode: 'exclusive',
         notes: 'Review the tuition amount.',
         terms: 'Pay within seven days.',
         lines: [

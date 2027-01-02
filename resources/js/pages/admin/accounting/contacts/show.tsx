@@ -819,8 +819,8 @@ export default function ContactShow({
                                 <CardTitle>Saved documents</CardTitle>
                                 <p className="text-sm text-muted-foreground">
                                     Original issued copies. New statements and
-                                    payment acknowledgements are prepared from
-                                    their own pages.
+                                    payment receipts are prepared from their own
+                                    pages.
                                 </p>
                             </CardHeader>
                             <CardContent className="min-w-0">

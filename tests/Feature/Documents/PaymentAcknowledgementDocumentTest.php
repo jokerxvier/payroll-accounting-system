@@ -22,6 +22,7 @@ use App\Services\SchoolLogo;
 use Carbon\CarbonImmutable;
 use Database\Seeders\AccountingCatalogSeeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Multitenancy\Models\Tenant;
@@ -135,5 +136,21 @@ it('downloads the exact archived PDF with a safe filename', function (): void {
         ->and($response->headers->get('Content-Disposition'))->toContain($this->pdf->filename($acknowledgement))
         ->and($response->getContent())->toBe($this->pdf->bytes($acknowledgement));
     $acknowledgement->number = 'PA/2026 001';
-    expect($this->pdf->filename($acknowledgement))->toBe('payment-acknowledgement-PA-2026-001.pdf');
+    expect($this->pdf->filename($acknowledgement))->toBe('payment-receipt-PA-2026-001.pdf');
+});
+
+it('prints the ledger entry and the organisation tax label on a new receipt', function (): void {
+    $this->school->update(['tin' => '100-200-300', 'tax_id_label' => 'TRN']);
+    $acknowledgement = $this->create->execute($this->payment, $this->actor->id);
+    expect($this->archives->find($acknowledgement)->html)
+        ->toContain('Payment receipt', 'Ledger entry: '.$this->payment->journalEntry->entry_number, 'TRN: 100-200-300')
+        ->not->toContain('cknowledgement', 'class="watermark"');
+});
+
+it('keeps an already issued acknowledgement exactly as it was archived', function (): void {
+    $acknowledgement = $this->create->execute($this->payment, $this->actor->id);
+    $oldPdf = $this->archives->render('<html><body>Payment acknowledgement PA-OLD</body></html>');
+    DB::table('pas_document_archives')->where('document_type', 'payment_ack')->where('document_id', $acknowledgement->id)
+        ->update(['pdf_base64' => Crypt::encryptString(base64_encode($oldPdf)), 'sha256' => hash('sha256', $oldPdf)]);
+    expect($this->pdf->bytes($acknowledgement))->toBe($oldPdf);
 });

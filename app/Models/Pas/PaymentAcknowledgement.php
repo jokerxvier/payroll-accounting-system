@@ -78,8 +78,8 @@ final class PaymentAcknowledgement extends Model
 
     protected static function booted(): void
     {
-        self::updating(fn () => throw new DomainException('Issued payment acknowledgements cannot be changed.'));
-        self::deleting(fn () => throw new DomainException('Issued payment acknowledgements cannot be deleted.'));
+        self::updating(fn () => throw new DomainException('Issued payment receipts cannot be changed.'));
+        self::deleting(fn () => throw new DomainException('Issued payment receipts cannot be deleted.'));
     }
 
     /** @return BelongsTo<Payment, $this> */

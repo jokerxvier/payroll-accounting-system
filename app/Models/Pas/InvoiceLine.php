@@ -91,6 +91,20 @@ final class InvoiceLine extends Model
         ];
     }
 
+    /**
+     * The unit price as printed: always before tax, so quantity × price reads
+     * across to the net amount beside it. On a tax-inclusive document that is
+     * the keyed price with its tax taken out, rounded to the centavo.
+     */
+    public function printedUnitPrice(string $taxMode): Money
+    {
+        $price = Money::fromCentavos($this->unit_price_centavos, $this->currency);
+
+        return $taxMode === Invoice::TAX_MODE_INCLUSIVE && $this->taxRate?->postsTax()
+            ? $price->minus($this->taxRate->taxWithin($price))
+            : $price;
+    }
+
     public function net(): Money
     {
         return Money::fromCentavos($this->line_net_centavos, $this->currency);

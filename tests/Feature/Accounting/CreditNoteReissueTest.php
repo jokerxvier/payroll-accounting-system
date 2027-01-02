@@ -45,7 +45,7 @@ beforeEach(function (): void {
 
 function creditReissueInvoice(Contact $contact, User $actor, int $amount = 2_000_000): Invoice
 {
-    $draft = app(CreateInvoiceDraft::class)->execute(['type' => 'sales', 'contact_id' => $contact->id, 'issue_date' => '2026-11-20', 'due_date' => '2026-11-30', 'is_vat_inclusive' => false], [[
+    $draft = app(CreateInvoiceDraft::class)->execute(['type' => 'sales', 'contact_id' => $contact->id, 'issue_date' => '2026-11-20', 'due_date' => '2026-11-30', 'tax_mode' => 'exclusive'], [[
         'description' => 'Fictional tuition', 'quantity' => '1', 'unit_price_centavos' => $amount,
         'account_id' => ChartOfAccount::query()->where('code', '4100')->firstOrFail()->id, 'tax_rate_id' => null,
     ]]);

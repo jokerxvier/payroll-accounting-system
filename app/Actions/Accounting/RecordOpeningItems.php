@@ -197,7 +197,9 @@ final class RecordOpeningItems
             // belongs to the books it came from and is already netted off the
             // balance below.
             'status' => Invoice::STATUS_SENT,
-            'is_vat_inclusive' => false,
+            // Outside VAT here: the tax was accounted for in the old books, so
+            // this must never be counted as one of our VAT-exempt sales.
+            'tax_mode' => Invoice::TAX_MODE_NONE,
             // The whole figure sits in the exempt bucket rather than being
             // split. The VAT on a historical document was accounted for in
             // the books it came from, and re-declaring it here would put it

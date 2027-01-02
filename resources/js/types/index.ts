@@ -3,7 +3,7 @@ export type * from './auth';
 export type * from './contact';
 export type * from './employee';
 export type * from './financial-dashboard';
-export type * from './invoice';
+export * from './invoice';
 export type * from './journal';
 export type * from './navigation';
 export type * from './pagination';

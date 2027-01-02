@@ -41,7 +41,7 @@ final class CreditNoteCalculator
                 'net_centavos' => $net,
                 'tax_centavos' => $tax,
                 'total_centavos' => $net + $tax,
-                'snapshot' => ['invoice_number' => $source->number, 'journal_entry_id' => $source->journal_entry_id, 'original_net_centavos' => $line->line_net_centavos, 'original_tax_centavos' => $line->line_tax_centavos, 'tax_rate_id' => $line->tax_rate_id, 'is_vat_inclusive' => $source->is_vat_inclusive],
+                'snapshot' => ['invoice_number' => $source->number, 'journal_entry_id' => $source->journal_entry_id, 'original_net_centavos' => $line->line_net_centavos, 'original_tax_centavos' => $line->line_tax_centavos, 'tax_rate_id' => $line->tax_rate_id, 'tax_mode' => $source->tax_mode],
             ];
         }
 

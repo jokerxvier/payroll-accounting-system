@@ -70,6 +70,8 @@ const organisation = {
     name: 'Tenant One',
     registered_name: 'Tenant One LLC',
     tin: null,
+    invoice_title: 'sales_invoice' as const,
+    tax_id_label: 'TIN' as const,
     business_address: null,
     email: null,
     logo_url: null,

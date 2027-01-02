@@ -82,7 +82,7 @@ final class RecurringInvoiceController extends Controller
                 'contact_id' => $recurringInvoice->contact_id,
                 'lms_student_id' => $recurringInvoice->lms_student_id,
                 'reference' => $recurringInvoice->reference,
-                'is_vat_inclusive' => $recurringInvoice->is_vat_inclusive,
+                'tax_mode' => $recurringInvoice->tax_mode,
                 'notes' => $recurringInvoice->notes,
                 'terms' => $recurringInvoice->terms,
                 'frequency' => $recurringInvoice->frequency,

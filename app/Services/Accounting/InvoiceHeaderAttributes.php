@@ -44,7 +44,7 @@ final class InvoiceHeaderAttributes
             'due_date' => isset($data['due_date'])
                 ? CarbonImmutable::parse((string) $data['due_date'])
                 : null,
-            'is_vat_inclusive' => (bool) $data['is_vat_inclusive'],
+            'tax_mode' => (string) $data['tax_mode'],
             'notes' => $data['notes'] ?? null,
             'terms' => $data['terms'] ?? null,
             'status' => Invoice::STATUS_DRAFT,

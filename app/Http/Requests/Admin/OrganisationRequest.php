@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Admin;
 
+use App\Models\Pas\School;
 use App\Services\CurrencyService;
 use App\Services\SchoolLogo;
 use App\Support\CurrencyFormatter;
@@ -64,6 +65,8 @@ final class OrganisationRequest extends FormRequest
             'contributions_reason' => ['nullable', 'string', 'max:2000'],
             'registered_name' => ['nullable', 'string', 'max:255'],
             'tin' => ['nullable', 'string', 'max:32'],
+            'invoice_title' => ['sometimes', 'required', Rule::in(array_keys(School::INVOICE_TITLES))],
+            'tax_id_label' => ['sometimes', 'required', Rule::in(School::TAX_ID_LABELS)],
             'business_address' => ['nullable', 'string', 'max:2000'],
             // Where a parent's reply lands. Not a login and not unique: two
             // schools on one platform may legitimately share an office inbox.

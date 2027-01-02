@@ -72,7 +72,7 @@ function invoicePayload(array $overrides = [], array $lineOverrides = []): array
         'reference' => null,
         'issue_date' => '2026-08-15',
         'due_date' => '2026-09-15',
-        'is_vat_inclusive' => false,
+        'tax_mode' => 'exclusive',
         'notes' => null,
         'terms' => null,
         'lines' => [array_merge([
@@ -642,7 +642,7 @@ it('copies the payer and the lines off the invoice rather than asking again', fu
     $this->actingAs(invoiceAuthAs('accountant'))
         ->post(route('admin.invoices.store'), repeatingPayload([
             'reference' => 'PO-4471',
-            'is_vat_inclusive' => true,
+            'tax_mode' => 'inclusive',
         ]));
 
     $schedule = RecurringInvoice::query()->sole();
@@ -650,7 +650,7 @@ it('copies the payer and the lines off the invoice rather than asking again', fu
 
     expect($schedule->contact_id)->toBe($invoice->contact_id)
         ->and($schedule->reference)->toBe('PO-4471')
-        ->and($schedule->is_vat_inclusive)->toBeTrue()
+        ->and($schedule->tax_mode)->toBe('inclusive')
         ->and($schedule->type)->toBe(Invoice::TYPE_SALES)
         ->and($schedule->lines)->toHaveCount(1)
         ->and($schedule->lines->first()->unit_price_centavos)

@@ -70,7 +70,7 @@ final class PaymentAcknowledgementDelivery extends Model
                 throw new DomainException('A delivery request cannot be rewritten. Create a new request to resend.');
             }
         });
-        self::deleting(fn () => throw new DomainException('Payment acknowledgement delivery history cannot be deleted.'));
+        self::deleting(fn () => throw new DomainException('Payment receipt delivery history cannot be deleted.'));
     }
 
     /** @return list<string> */

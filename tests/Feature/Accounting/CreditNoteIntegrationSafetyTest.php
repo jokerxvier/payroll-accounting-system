@@ -40,7 +40,7 @@ function integrationSafetyInvoice(bool $approve = true, string $date = '2026-11-
         'contact_id' => test()->customer->id,
         'number' => 'INV-SAFETY-'.fake()->unique()->numerify('######'),
         'issue_date' => $date,
-        'is_vat_inclusive' => false,
+        'tax_mode' => 'exclusive',
         'reference' => 'Original reference',
     ]);
     InvoiceLine::factory()->forInvoice($invoice)->create([
@@ -148,7 +148,7 @@ it('rechecks invoice mutability after route binding before a stale draft mutatio
         ? $this->delete(route('admin.invoices.destroy', $invoice))
         : $this->put(route('admin.invoices.update', $invoice), [
             'type' => 'sales', 'contact_id' => $invoice->contact_id,
-            'issue_date' => '2026-11-10', 'due_date' => '2026-11-30', 'is_vat_inclusive' => false,
+            'issue_date' => '2026-11-10', 'due_date' => '2026-11-30', 'tax_mode' => 'exclusive',
             'reference' => 'Stale replacement',
             'lines' => [['description' => 'Stale replacement charge', 'quantity' => '1.0000', 'unit_price_centavos' => 200_000, 'account_id' => $line->account_id, 'tax_rate_id' => null]],
         ]);

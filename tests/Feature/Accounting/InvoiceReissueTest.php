@@ -50,7 +50,7 @@ function reissueSource(bool $approved = true): Invoice
     $data = [
         'type' => Invoice::TYPE_SALES, 'contact_id' => test()->customer->id,
         'reference' => 'ORIGINAL-REF', 'issue_date' => '2026-11-10', 'due_date' => '2026-11-17',
-        'is_vat_inclusive' => false, 'notes' => 'Internal note', 'terms' => 'Pay within seven days',
+        'tax_mode' => 'exclusive', 'notes' => 'Internal note', 'terms' => 'Pay within seven days',
     ];
     $invoice = app(CreateInvoiceDraft::class)->execute($data, [[
         'description' => 'Original monthly tuition', 'quantity' => '1.0000',
@@ -66,7 +66,7 @@ function reissuePayload(Invoice $source, array $overrides = []): array
     return array_replace([
         'type' => 'sales', 'contact_id' => $source->contact_id, 'lms_student_id' => $source->lms_student_id,
         'reference' => $source->reference, 'issue_date' => $source->issue_date->toDateString(),
-        'due_date' => $source->due_date?->toDateString(), 'is_vat_inclusive' => $source->is_vat_inclusive,
+        'due_date' => $source->due_date?->toDateString(), 'tax_mode' => $source->tax_mode,
         'notes' => $source->notes, 'terms' => $source->terms, 'reason' => 'Correct tuition amount', 'reversal_date' => '2026-11-20',
         'repeat' => false, 'recurrence' => null,
         'lines' => $source->lines()->get()->map(fn ($line): array => [

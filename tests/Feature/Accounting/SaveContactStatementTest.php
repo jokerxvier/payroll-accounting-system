@@ -33,7 +33,7 @@ beforeEach(function (): void {
     $this->from = CarbonImmutable::parse('2026-11-01');
     $this->to = CarbonImmutable::parse('2026-11-30');
     $invoice = app(CreateInvoiceDraft::class)->execute([
-        'type' => 'sales', 'contact_id' => $this->customer->id, 'issue_date' => '2026-11-10', 'due_date' => '2026-11-30', 'is_vat_inclusive' => false,
+        'type' => 'sales', 'contact_id' => $this->customer->id, 'issue_date' => '2026-11-10', 'due_date' => '2026-11-30', 'tax_mode' => 'exclusive',
     ], [['description' => 'Synthetic statement charge', 'quantity' => 1, 'unit_price_centavos' => 100000, 'account_id' => ChartOfAccount::query()->where('code', '4100')->value('id'), 'tax_rate_id' => null]]);
     $this->invoice = app(ApproveInvoice::class)->execute($invoice, $this->actor->id);
 });

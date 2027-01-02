@@ -52,8 +52,12 @@ final class InvoiceTotalsCalculator
      *
      * @param  iterable<InvoiceLine>  $lines
      */
-    public function calculate(iterable $lines, bool $isVatInclusive): InvoiceTotals
+    public function calculate(iterable $lines, string $taxMode): InvoiceTotals
     {
+        if (! in_array($taxMode, Invoice::TAX_MODES, true)) {
+            throw new InvalidArgumentException("Unknown invoice tax mode '{$taxMode}'.");
+        }
+
         $vatable = 0;
         $exempt = 0;
         $zeroRated = 0;
@@ -61,8 +65,11 @@ final class InvoiceTotalsCalculator
         $lineFigures = [];
 
         foreach ($lines as $line) {
-            $rate = $line->taxRate;
-            [$net, $tax] = $this->figuresFor($line, $rate, $isVatInclusive);
+            // Outside VAT altogether, whatever rate a line still carries. The
+            // net shares the no-tax column; `tax_mode` is what keeps it from
+            // being read or labelled as a VAT-exempt sale.
+            $rate = $taxMode === Invoice::TAX_MODE_NONE ? null : $line->taxRate;
+            [$net, $tax] = $this->figuresFor($line, $rate, $taxMode === Invoice::TAX_MODE_INCLUSIVE);
 
             $lineFigures[] = ['net' => $net->centavos(), 'tax' => $tax->centavos()];
 
@@ -91,7 +98,7 @@ final class InvoiceTotalsCalculator
     public function applyTo(Invoice $invoice, iterable $lines): InvoiceTotals
     {
         $materialised = is_array($lines) ? $lines : iterator_to_array($lines);
-        $totals = $this->calculate($materialised, (bool) $invoice->is_vat_inclusive);
+        $totals = $this->calculate($materialised, $invoice->tax_mode);
 
         foreach (array_values($materialised) as $index => $line) {
             $line->line_net_centavos = $totals->lines[$index]['net'];

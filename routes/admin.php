@@ -361,6 +361,7 @@ Route::middleware(['auth', 'verified'])
             ->name('payments.void');
         Route::post('payments/{payment}/acknowledgement', [PaymentAcknowledgementController::class, 'store'])->name('payments.acknowledgement.store');
         Route::get('payments/{payment}/acknowledgement/pdf', [PaymentAcknowledgementController::class, 'pdf'])->name('payments.acknowledgement.pdf');
+        Route::get('payments/{payment}/acknowledgement/preview', [PaymentAcknowledgementController::class, 'preview'])->name('payments.acknowledgement.preview');
         Route::post('payments/{payment}/acknowledgement/send', [PaymentAcknowledgementController::class, 'send'])->name('payments.acknowledgement.send');
         Route::resource('payments', PaymentController::class);
 

@@ -64,6 +64,8 @@ final class OrganisationController extends Controller
                 'name' => $school->name,
                 'registered_name' => $school->registered_name,
                 'tin' => $school->tin,
+                'invoice_title' => $school->invoice_title,
+                'tax_id_label' => $school->tax_id_label,
                 'business_address' => $school->business_address,
                 'email' => $school->email,
                 'logo_url' => $this->logos->url($school),

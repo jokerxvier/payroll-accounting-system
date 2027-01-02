@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Accounting;
 
+use App\Models\Pas\Invoice;
 use App\Models\Pas\RecurringInvoice;
 use App\Models\Pas\RecurringInvoiceLine;
 
@@ -50,7 +51,7 @@ final class RecurringInvoiceLineWriter
                 'quantity' => number_format((float) $line['quantity'], 4, '.', ''),
                 'unit_price_centavos' => (int) $line['unit_price_centavos'],
                 'account_id' => (int) $line['account_id'],
-                'tax_rate_id' => isset($line['tax_rate_id']) ? (int) $line['tax_rate_id'] : null,
+                'tax_rate_id' => $schedule->tax_mode !== Invoice::TAX_MODE_NONE && isset($line['tax_rate_id']) ? (int) $line['tax_rate_id'] : null,
             ]);
         }
     }
