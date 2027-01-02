@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Admin\Accounting;
 use App\Actions\Accounting\ApproveInvoice;
 use App\Actions\Accounting\CreateInvoiceDraft;
 use App\Actions\Accounting\SendInvoiceEmail;
+use App\Actions\Accounting\SetExpectedPayment;
 use App\Actions\Accounting\StartInvoiceSchedule;
 use App\Actions\Accounting\VoidAndReissueInvoice;
 use App\Actions\Accounting\VoidInvoice;
@@ -14,6 +15,7 @@ use App\Actions\Payments\MintInvoicePayToken;
 use App\Exceptions\ClosedAccountingPeriodException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Accounting\AccountingDocumentCreateRequest;
+use App\Http\Requests\Admin\Accounting\ExpectedPaymentRequest;
 use App\Http\Requests\Admin\Accounting\InvoiceRequest;
 use App\Http\Requests\Admin\Accounting\ReissueInvoiceRequest;
 use App\Http\Requests\Admin\Accounting\SendInvoiceRequest;
@@ -72,6 +74,8 @@ final class InvoiceController extends Controller
 {
     private const PER_PAGE = 25;
 
+    private const SORT_EXPECTED = 'expected';
+
     public function index(Request $request): Response
     {
         Gate::authorize('viewAny', Invoice::class);
@@ -80,6 +84,10 @@ final class InvoiceController extends Controller
         $type = in_array($type, Invoice::TYPES, true) ? $type : Invoice::TYPE_SALES;
         $status = (string) $request->query('status', '');
         $search = trim((string) $request->query('search', ''));
+
+        $expected = (string) $request->query('expected', '');
+        $expected = in_array($expected, Invoice::EXPECTED_FILTERS, true) ? $expected : '';
+        $sort = $request->query('sort') === self::SORT_EXPECTED ? self::SORT_EXPECTED : '';
 
         // The invoice dashboard's Top Outstanding table links here with a
         // contact, so a payer's name opens their documents rather than the
@@ -108,6 +116,12 @@ final class InvoiceController extends Controller
             ->matching($search)
             ->when($after !== null, fn ($query) => $query->where('issue_date', '>=', $after))
             ->when($before !== null, fn ($query) => $query->where('issue_date', '<=', $before))
+            ->expectedPayment($expected, $this->today())
+            // Soonest first, with undated documents after the dated ones:
+            // both engines would otherwise put the nulls on page one.
+            ->when($sort === self::SORT_EXPECTED, fn ($query) => $query
+                ->orderByRaw('expected_payment_date IS NULL')
+                ->orderBy('expected_payment_date'))
             ->orderByDesc('issue_date')
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE)
@@ -123,6 +137,8 @@ final class InvoiceController extends Controller
                 'status' => $status !== '' ? $status : null,
                 'from' => $from?->toDateString(),
                 'to' => $to?->toDateString(),
+                'expected' => $expected !== '' ? $expected : null,
+                'sort' => $sort !== '' ? $sort : null,
             ],
             'can' => [
                 'create' => Gate::allows('create', Invoice::class),
@@ -470,6 +486,25 @@ final class InvoiceController extends Controller
         return back()->with('success', $message);
     }
 
+    public function expectedPayment(ExpectedPaymentRequest $request, Invoice $invoice, SetExpectedPayment $action): RedirectResponse
+    {
+        /** @var array{expected_payment_date: ?string, expected_payment_note: ?string} $data */
+        $data = $request->validated();
+
+        try {
+            $action->execute($invoice, $data['expected_payment_date'], $data['expected_payment_note']);
+        } catch (DomainException $e) {
+            // On the field, so the dialog stays open and says why.
+            throw ValidationException::withMessages(['expected_payment_date' => $e->getMessage()]);
+        }
+
+        $label = $invoice->isSales() ? 'Expected date' : 'Planned date';
+
+        return back()->with('success', $data['expected_payment_date'] === null && $data['expected_payment_note'] === null
+            ? "{$label} cleared for {$invoice->number}."
+            : "{$label} saved for {$invoice->number}.");
+    }
+
     public function void(Request $request, Invoice $invoice, VoidInvoice $action): RedirectResponse
     {
         Gate::authorize('void', $invoice);
@@ -494,6 +529,12 @@ final class InvoiceController extends Controller
         return redirect()
             ->route('admin.invoices.show', $voided)
             ->with('success', "{$voided->number} voided. The ledger entry has been reversed and the number stays on record.");
+    }
+
+    /** The school's calendar day; the server clock runs on UTC. */
+    private function today(): CarbonImmutable
+    {
+        return CarbonImmutable::today('Asia/Manila');
     }
 
     /**
@@ -543,6 +584,11 @@ final class InvoiceController extends Controller
             'contact_name' => $invoice->contact?->name,
             'issue_date' => $invoice->issue_date->toDateString(),
             'due_date' => $invoice->due_date?->toDateString(),
+            'expected_payment_date' => $invoice->expected_payment_date?->toDateString(),
+            'expected_payment_note' => $invoice->expected_payment_note,
+            'expected_payment_passed' => $invoice->expected_payment_date !== null
+                && $invoice->isAwaitingPayment()
+                && $invoice->expected_payment_date->toDateString() < $this->today()->toDateString(),
             'status' => $invoice->status,
             'total_centavos' => $invoice->total_centavos,
             'amount_paid_centavos' => $invoice->amount_paid_centavos,
@@ -560,6 +606,7 @@ final class InvoiceController extends Controller
                 'delete' => $invoice->isMutable() && $invoice->replaces_invoice_id === null && Gate::allows('delete', $invoice),
                 'approve' => $invoice->isApprovable() && Gate::allows('approve', $invoice),
                 'void' => $invoice->isVoidable() && Gate::allows('void', $invoice),
+                'set_expected_payment' => $invoice->isAwaitingPayment() && Gate::allows('setExpectedPayment', $invoice),
             ],
         ];
     }

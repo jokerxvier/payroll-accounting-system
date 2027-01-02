@@ -26,6 +26,7 @@ vi.mock('@inertiajs/react', () => ({
         delete: vi.fn(),
     },
     usePage: () => ({ props: { auth: { user: null } } }),
+    useForm: <T,>(data: T) => ({ data, errors: {}, processing: false }),
 }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -65,10 +66,13 @@ function paginator(data: InvoiceRow[]): Paginator<InvoiceRow> {
     } as Paginator<InvoiceRow>;
 }
 
-function renderIndex(overrides: Partial<InvoiceIndexProps['filters']> = {}) {
+function renderIndex(
+    overrides: Partial<InvoiceIndexProps['filters']> = {},
+    rowOverrides: Partial<InvoiceRow> = {},
+) {
     return render(
         <InvoiceIndex
-            invoices={paginator([row()])}
+            invoices={paginator([row(rowOverrides)])}
             filters={{
                 type: 'sales',
                 search: null,
@@ -159,6 +163,69 @@ describe('arriving from the dashboard', () => {
 
         expect(
             screen.queryByRole('button', { name: /clear filters/i }),
+        ).not.toBeInTheDocument();
+    });
+});
+
+describe('expected and planned dates', () => {
+    const can = {
+        update: false,
+        delete: false,
+        approve: false,
+        void: false,
+    };
+
+    it('sorts from the column header and keeps the other filters', () => {
+        renderIndex({ status: 'approved' });
+        fireEvent.click(screen.getByRole('button', { name: 'Expected' }));
+
+        expect(routerGet).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({ sort: 'expected', status: 'approved' }),
+            expect.anything(),
+        );
+        expect(
+            screen.getByRole('columnheader', { name: 'Expected' }),
+        ).toHaveAttribute('aria-sort', 'ascending');
+    });
+
+    it('clears the date filter without losing the sort', () => {
+        renderIndex({ expected: 'passed', sort: 'expected' });
+        fireEvent.click(screen.getByRole('button', { name: /clear filters/i }));
+
+        const query = routerGet.mock.calls[0][1];
+        expect(query).toMatchObject({ sort: 'expected' });
+        expect(query).not.toHaveProperty('expected');
+    });
+
+    it('shows the note, marks a passed date and opens the dialog', () => {
+        renderIndex(
+            { type: 'purchase' },
+            {
+                type: 'purchase',
+                number: 'BILL-1',
+                expected_payment_date: '2026-08-01',
+                expected_payment_note: 'After payroll',
+                expected_payment_passed: true,
+                can: { ...can, set_expected_payment: true },
+            },
+        );
+
+        expect(screen.getByText('Date passed')).toBeInTheDocument();
+        expect(screen.getByText('After payroll')).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'Planned date for BILL-1: 2026-08-01',
+            }),
+        );
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('offers no control when the document cannot take a date', () => {
+        renderIndex({}, { can });
+
+        expect(
+            screen.queryByRole('button', { name: /expected date for/i }),
         ).not.toBeInTheDocument();
     });
 });

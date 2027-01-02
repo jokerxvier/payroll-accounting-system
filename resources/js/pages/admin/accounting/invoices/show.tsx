@@ -13,6 +13,10 @@ import {
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { BillAttachments } from '@/components/admin/bill-attachments';
+import {
+    ExpectedPaymentDialog,
+    expectedPaymentLabel,
+} from '@/components/admin/expected-payment-dialog';
 import { InvoiceEmailDialog } from '@/components/admin/invoice-email-dialog';
 import { InvoiceStatusBadge } from '@/components/admin/invoice-status-badge';
 import { Money } from '@/components/money';
@@ -93,6 +97,7 @@ function InvoiceShowContent({ invoice }: Props) {
     const [copiedLink, setCopiedLink] = useState(false);
     const [, copyToClipboard] = useClipboard();
     const [sending, setSending] = useState(false);
+    const [scheduling, setScheduling] = useState(false);
     const isSales = invoice.type === 'sales';
     const heading = invoice.number ?? `Draft ${isSales ? 'invoice' : 'bill'}`;
 
@@ -572,6 +577,47 @@ function InvoiceShowContent({ invoice }: Props) {
                                             {invoice.due_date ?? '—'}
                                         </span>
                                     </DetailRow>
+                                    {(invoice.can.set_expected_payment ||
+                                        invoice.expected_payment_date ||
+                                        invoice.expected_payment_note) && (
+                                        <DetailRow
+                                            label={expectedPaymentLabel(
+                                                invoice.type,
+                                            )}
+                                        >
+                                            <span className="tabular-nums">
+                                                {invoice.expected_payment_date ??
+                                                    '—'}
+                                            </span>
+                                            {invoice.expected_payment_passed && (
+                                                <span className="block text-xs text-destructive">
+                                                    Date passed
+                                                </span>
+                                            )}
+                                            {invoice.expected_payment_note && (
+                                                <span className="block text-xs break-words text-muted-foreground">
+                                                    {
+                                                        invoice.expected_payment_note
+                                                    }
+                                                </span>
+                                            )}
+                                            {invoice.can
+                                                .set_expected_payment && (
+                                                <button
+                                                    type="button"
+                                                    className="block w-full rounded text-right text-xs underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                                    onClick={() =>
+                                                        setScheduling(true)
+                                                    }
+                                                >
+                                                    {invoice.expected_payment_date ||
+                                                    invoice.expected_payment_note
+                                                        ? 'Change'
+                                                        : 'Add date'}
+                                                </button>
+                                            )}
+                                        </DetailRow>
+                                    )}
                                     <DetailRow label="Reference">
                                         {invoice.reference ?? '—'}
                                     </DetailRow>
@@ -851,6 +897,13 @@ function InvoiceShowContent({ invoice }: Props) {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+
+            {scheduling && (
+                <ExpectedPaymentDialog
+                    invoice={invoice}
+                    onClose={() => setScheduling(false)}
+                />
+            )}
 
             {sending && (
                 <InvoiceEmailDialog

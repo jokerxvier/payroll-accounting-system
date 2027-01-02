@@ -321,6 +321,9 @@ Route::middleware(['auth', 'verified'])
         // change first. Before the resource, like the other transitions.
         Route::post('invoices/{invoice}/send', [InvoiceController::class, 'send'])
             ->name('invoices.send');
+        // A working note on an open document; the document itself stays fixed.
+        Route::put('invoices/{invoice}/expected-payment', [InvoiceController::class, 'expectedPayment'])
+            ->name('invoices.expected-payment');
         Route::post('invoices/{invoice}/attachments', [InvoiceAttachmentController::class, 'store'])->name('invoices.attachments.store');
         Route::get('invoices/{invoice}/attachments/{attachment}', [InvoiceAttachmentController::class, 'show'])->name('invoices.attachments.show');
         Route::get('invoices/{invoice}/attachments/{attachment}/download', [InvoiceAttachmentController::class, 'download'])->name('invoices.attachments.download');

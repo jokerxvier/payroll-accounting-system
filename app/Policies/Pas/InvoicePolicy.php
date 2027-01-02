@@ -125,6 +125,17 @@ final class InvoicePolicy
     }
 
     /**
+     * Note when an open document is expected to be paid.
+     *
+     * MANAGE, like drafting: it is a working note that posts nothing.
+     */
+    public function setExpectedPayment(User $user, Invoice $invoice): bool
+    {
+        return $user->hasAnyRole(AccountingRoles::MANAGE)
+            && $invoice->isAwaitingPayment();
+    }
+
+    /**
      * Print the document face.
      *
      * VIEW rather than MANAGE: an auditor asked to check what a customer was

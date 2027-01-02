@@ -90,6 +90,11 @@ export interface InvoiceRow {
     contact_name: string | null;
     issue_date: string;
     due_date: string | null;
+    /** Optional working date and note; never printed and never the due date. */
+    expected_payment_date?: string | null;
+    expected_payment_note?: string | null;
+    /** The date has gone by and the document is still owed. */
+    expected_payment_passed?: boolean;
     status: InvoiceStatus;
     total_centavos: number;
     amount_paid_centavos: number;
@@ -106,6 +111,7 @@ export interface InvoiceRow {
         delete: boolean;
         approve: boolean;
         void: boolean;
+        set_expected_payment?: boolean;
         reissue?: boolean;
         create_credit_note?: boolean;
     };
@@ -267,6 +273,8 @@ export interface InvoiceReissueProps extends InvoiceFormOptions {
     defaultReversalDate: string;
 }
 
+export type ExpectedPaymentFilter = 'set' | 'unset' | 'passed' | 'next_7_days';
+
 export interface InvoiceIndexProps {
     invoices: Paginator<InvoiceRow>;
     filters: {
@@ -279,6 +287,9 @@ export interface InvoiceIndexProps {
         /** Inclusive issue-date bounds, 'YYYY-MM-DD' or null. */
         from: string | null;
         to: string | null;
+        /** Narrows to open documents by their expected or planned date. */
+        expected?: ExpectedPaymentFilter | null;
+        sort?: 'expected' | null;
     };
     can: { create: boolean };
 }
