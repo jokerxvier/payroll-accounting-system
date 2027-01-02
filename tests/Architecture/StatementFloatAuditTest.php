@@ -29,6 +29,9 @@ function statementAuditFiles(): array
 
     return array_map(static fn (string $path): string => $root.'/'.$path, [
         'app/Services/Accounting/Reports/FinancialStatementService.php',
+        'app/Exports/CreditNoteReportExport.php',
+        'app/Services/Accounting/Reports/CreditNoteReport.php',
+        'resources/views/reports/credit-notes-pdf.blade.php',
         'app/Services/Accounting/Reports/StatementColumnResolver.php',
         'app/Services/Accounting/Reports/StatementColumnSet.php',
         'app/Services/Accounting/Reports/StatementColumn.php',
@@ -40,9 +43,6 @@ function statementAuditFiles(): array
         'app/Support/Centavos.php',
         'app/Exports/BalanceSheetExport.php',
         'app/Exports/IncomeStatementExport.php',
-        'app/Exports/CreditNoteReportExport.php',
-        'app/Services/Accounting/Reports/CreditNoteReport.php',
-        'resources/views/reports/credit-notes-pdf.blade.php',
         'resources/views/reports/balance-sheet-pdf.blade.php',
         'resources/views/reports/income-statement-pdf.blade.php',
     ]);
