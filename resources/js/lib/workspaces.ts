@@ -58,6 +58,7 @@ import { index as adminRecurringInvoicesIndex } from '@/routes/admin/recurring-i
 import {
     accountingDashboard as adminAccountingDashboard,
     accountingTax as adminAccountingTaxReport,
+    creditNotes as adminCreditNoteReport,
     payrollTax as adminPayrollTaxReport,
     payrollSummary,
     employeeHistory,
@@ -325,6 +326,14 @@ const accountingNavGroups: NavSubGroup[] = [
                 href: adminInvoiceDashboard(),
                 icon: ReceiptText,
             },
+            // CreditNoteReportController authorizes through
+            // CreditNotePolicy::viewAny, which is AccountingRoles::VIEW.
+            {
+                title: 'Credit note report',
+                hideKey: 'accounting.credit-note-report',
+                href: adminCreditNoteReport(),
+                icon: MinusCircle,
+            },
             {
                 title: 'Contact statements',
                 hideKey: 'accounting.contact-statements',
@@ -545,6 +554,8 @@ const descriptions: Record<string, string> = {
         'See income, expenses, balances and recent financial activity.',
     'Invoice summary':
         'Review invoicing activity, outstanding balances and collections.',
+    'Credit note report':
+        'Review credits issued, how much was applied and what is still unused.',
     'Contact statements':
         'Prepare a statement of customer or supplier transactions.',
     'Balance sheet':
@@ -713,6 +724,7 @@ export function getWorkspaceHub(
                     items: reports.filter((item) =>
                         [
                             'accounting.invoice-dashboard',
+                            'accounting.credit-note-report',
                             'accounting.contact-statements',
                         ].includes(item.hideKey ?? ''),
                     ),

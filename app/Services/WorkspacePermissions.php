@@ -33,7 +33,7 @@ final class WorkspacePermissions
     private const HUB_DESTINATIONS = [
         'payroll/reports' => ['payroll.payroll-summary', 'payroll.employee-history', 'payroll.tax-report'],
         'payroll/settings' => ['payroll.contribution-tables', 'payroll.deduction-types', 'payroll.allowances', 'administration.currencies'],
-        'accounting/reports' => ['accounting.invoice-dashboard', 'accounting.contact-statements', 'accounting.balance-sheet', 'accounting.income-statement', 'accounting.trial-balance', 'accounting.general-ledger', 'accounting.journal-report', 'accounting.tax-report'],
+        'accounting/reports' => ['accounting.invoice-dashboard', 'accounting.credit-note-report', 'accounting.contact-statements', 'accounting.balance-sheet', 'accounting.income-statement', 'accounting.trial-balance', 'accounting.general-ledger', 'accounting.journal-report', 'accounting.tax-report'],
         'accounting/books' => ['accounting.chart-of-accounts', 'accounting.journal', 'accounting.opening-balances', 'accounting.opening-items'],
         'accounting/settings' => ['accounting.tax-rates', 'accounting.periods', 'accounting.document-numbering', 'accounting.payment-gateways', 'administration.currencies'],
         'administration/settings' => ['accounting.organisation', 'administration.school-access', 'administration.schools', 'administration.audit-log', 'administration.currencies'],
@@ -79,6 +79,7 @@ final class WorkspacePermissions
             'accounting.journal' => $ledger,
             'accounting.dashboard' => $ledger,
             'accounting.invoice-dashboard' => $invoices,
+            'accounting.credit-note-report' => $gate->allows('viewAny', CreditNote::class),
             'accounting.contact-statements' => $gate->allows('viewAny', ContactStatement::class),
             'accounting.balance-sheet' => $ledger,
             'accounting.income-statement' => $ledger,

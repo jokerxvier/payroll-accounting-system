@@ -114,3 +114,43 @@ export interface CreditNoteShowProps {
     eligible_invoices: CreditTargetInvoice[];
     today: string;
 }
+
+export interface CreditNoteReportFigures {
+    net_centavos: number;
+    tax_centavos: number;
+    total_centavos: number;
+    applied_centavos: number;
+    unapplied_centavos: number;
+}
+
+export interface CreditNoteReportRow extends CreditNoteReportFigures {
+    id: number;
+    number: string;
+    issue_date: string;
+    customer: string;
+    invoice_id: number;
+    invoice_number: string | null;
+    reason: string;
+    status: CreditNoteStatus;
+}
+
+export interface CreditNoteReportTotal extends CreditNoteReportFigures {
+    status: CreditNoteStatus;
+    count: number;
+}
+
+export interface CreditNoteReportFilters {
+    from: string | null;
+    to: string | null;
+    contact_id: number | null;
+    status: CreditNoteStatus | null;
+}
+
+export interface CreditNoteReportProps {
+    rows: Paginator<CreditNoteReportRow>;
+    totals: CreditNoteReportTotal[];
+    filters: CreditNoteReportFilters;
+    currency: CurrencyCode;
+    pdfRowLimit: number;
+    customers: { id: number; name: string }[];
+}
